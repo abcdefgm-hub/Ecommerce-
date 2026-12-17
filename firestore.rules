@@ -1,0 +1,196 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'mohanmohanabcdefgm@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidPhoneE164(phone) {
+      return phone is string && phone.size() >= 8 && phone.size() <= 20 && phone.matches('^\\+[1-9][0-9]{6,15}$');
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'phoneE164', 'whatsappOptIn', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'phoneE164', 'whatsappOptIn', 'createdAt', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 100
+        && isValidPhoneE164(data.phoneE164)
+        && data.whatsappOptIn is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: Order
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderId', 'userId', 'customerName', 'phoneE164', 'shippingAddress',
+          'paymentMethod', 'paymentStatus', 'paymentReference', 'subtotal', 'total',
+          'status', 'trackingNumber', 'itemsSummary', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'userId', 'customerName', 'phoneE164', 'shippingAddress',
+          'paymentMethod', 'paymentStatus', 'paymentReference', 'subtotal', 'total',
+          'status', 'trackingNumber', 'itemsSummary', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orderId)
+        && data.orderId.size() <= 40
+        && isValidId(data.userId)
+        && data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 100
+        && isValidPhoneE164(data.phoneE164)
+        && data.shippingAddress is string && data.shippingAddress.size() > 0 && data.shippingAddress.size() <= 240
+        && data.paymentMethod in ['cod', 'card', 'online']
+        && data.paymentStatus in ['paid', 'pending_cod']
+        && data.paymentReference is string && data.paymentReference.size() > 0 && data.paymentReference.size() <= 80
+        && data.subtotal is number && data.subtotal > 0
+        && data.total is number && data.total > 0
+        && data.status in ['awaiting_whatsapp_confirmation', 'confirmed', 'crafted', 'shipped', 'out_for_delivery', 'delivered']
+        && data.trackingNumber is string && data.trackingNumber.size() > 0 && data.trackingNumber.size() <= 40
+        && data.itemsSummary is string && data.itemsSummary.size() > 0 && data.itemsSummary.size() <= 400
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: WhatsAppMessage
+    function isValidWhatsAppMessage(data, orderId) {
+      return data.keys().hasAll([
+          'messageId', 'orderId', 'userId', 'recipientPhone',
+          'eventType', 'body', 'provider', 'deliveryStatus', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'messageId', 'orderId', 'userId', 'recipientPhone',
+          'eventType', 'body', 'provider', 'deliveryStatus', 'createdAt'
+        ])
+        && isValidId(data.messageId)
+        && data.messageId.size() <= 64
+        && data.orderId == orderId
+        && isValidPhoneE164(data.recipientPhone)
+        && data.eventType in ['admin_alert', 'awaiting_confirmation', 'order_confirmed', 'crafted', 'shipped', 'out_for_delivery', 'delivered']
+        && data.body is string && data.body.size() > 0 && data.body.size() <= 1000
+        && data.provider in ['meta_cloud', 'twilio', 'sandbox_preview']
+        && data.deliveryStatus in ['sent', 'delivered', 'queued']
+        && data.createdAt is timestamp;
+    }
+
+    // Users collection: PII strictly isolated to owner or admin
+    match /users/{userId} {
+      allow get: if (isVerifiedUser() && isValidId(userId) && request.auth.uid == userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phoneE164', 'whatsappOptIn', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Orders collection: Owner-scoped reads/creates; Admin can read/process all orders
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().userId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && incoming().orderId == orderId
+        && incoming().userId == request.auth.uid
+        && isValidOrder(incoming())
+        && incoming().status == 'awaiting_whatsapp_confirmation'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().orderId == existing().orderId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isVerifiedUser()
+            && existing().userId == request.auth.uid
+            && existing().status == 'awaiting_whatsapp_confirmation'
+            && incoming().status == 'confirmed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+
+      // Subcollection: WhatsApp messages (Admin sees all; customer never sees admin_alert)
+      match /messages/{messageId} {
+        allow get: if isValidId(orderId)
+          && isValidId(messageId)
+          && (
+            isAdmin() ||
+            (
+              isVerifiedUser()
+              && get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid
+              && existing().eventType != 'admin_alert'
+            )
+          );
+        allow list: if isValidId(orderId)
+          && (
+            isAdmin() ||
+            (
+              isVerifiedUser()
+              && get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid
+              && existing().eventType != 'admin_alert'
+            )
+          );
+        allow create: if isValidId(orderId)
+          && isValidId(messageId)
+          && exists(/databases/$(database)/documents/orders/$(orderId))
+          && isValidWhatsAppMessage(incoming(), orderId)
+          && incoming().messageId == messageId
+          && incoming().createdAt == request.time
+          && (
+            isAdmin() ||
+            (
+              isVerifiedUser()
+              && get(/databases/$(database)/documents/orders/$(orderId)).data.userId == request.auth.uid
+              && incoming().userId == request.auth.uid
+              && incoming().eventType != 'admin_alert'
+            )
+          );
+        allow update, delete: if false;
+      }
+    }
+  }
+}

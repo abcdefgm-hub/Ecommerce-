@@ -1,0 +1,107 @@
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@font-face {
+  font-family: 'DM Sans';
+  src: url('/assets/fonts/DMSans-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DM Sans';
+  src: url('/assets/fonts/DMSans-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DM Sans';
+  src: url('/assets/fonts/DMSans-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DM Mono';
+  src: url('/assets/fonts/DMMono-Regular.ttf') format('truetype');
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-serif: 'Cormorant Garamond', Georgia, serif;
+  --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'DM Mono', monospace;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --bg: #f6f4f0;
+  --surface: #eeebe4;
+  --surface-card: #ffffff;
+  --text-primary: #171816;
+  --text-secondary: #5a5953;
+  --border: rgba(23, 24, 22, 0.11);
+  --border-strong: rgba(23, 24, 22, 0.24);
+  --accent: #1d352a;
+  --accent-hover: #14261e;
+  --accent-text: #f6f4f0;
+  --accent-warm: #8a6b42;
+  --glass-bg: rgba(246, 244, 240, 0.86);
+}
+
+:root[data-theme='dark'] {
+  --bg: #111312;
+  --surface: #181b19;
+  --surface-card: #1d211f;
+  --text-primary: #f2efe9;
+  --text-secondary: #a1a39c;
+  --border: rgba(242, 239, 233, 0.12);
+  --border-strong: rgba(242, 239, 233, 0.26);
+  --accent: #c8a878;
+  --accent-hover: #d8ba8c;
+  --accent-text: #141513;
+  --accent-warm: #c8a878;
+  --glass-bg: rgba(17, 19, 18, 0.84);
+}
+
+html {
+  font-family: var(--font-sans);
+  background-color: var(--bg);
+  color: var(--text-primary);
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text-primary);
+  overflow-x: hidden;
+  transition: background-color 220ms var(--ease-out), color 220ms var(--ease-out);
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.font-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

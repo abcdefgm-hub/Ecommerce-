@@ -1,0 +1,224 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Optional cloud-linked customer profile with verified WhatsApp mobile number.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Customer display name",
+          "maxLength": 100
+        },
+        "phoneE164": {
+          "type": "string",
+          "description": "Customer phone number in E.164 format",
+          "maxLength": 20,
+          "pattern": "^\\+[1-9][0-9]{6,15}$"
+        },
+        "whatsappOptIn": {
+          "type": "boolean",
+          "description": "Whether customer opted into WhatsApp order alerts"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": ["uid", "displayName", "phoneE164", "whatsappOptIn", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Indian jewellery and clothing order with INR pricing, PIN-verified address, and WhatsApp confirmation status.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "description": "Unique order identifier",
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "description": "Recipient full name",
+          "maxLength": 100
+        },
+        "phoneE164": {
+          "type": "string",
+          "description": "Customer WhatsApp mobile number in E.164 format",
+          "maxLength": 20,
+          "pattern": "^\\+[1-9][0-9]{6,15}$"
+        },
+        "shippingAddress": {
+          "type": "string",
+          "description": "Verified Indian delivery address with city, state, and PIN code",
+          "maxLength": 240
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cod", "card", "online"],
+          "description": "Selected Indian payment method"
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["paid", "pending_cod"],
+          "description": "Payment settlement status"
+        },
+        "paymentReference": {
+          "type": "string",
+          "description": "Payment gateway transaction or reference ID",
+          "maxLength": 80
+        },
+        "subtotal": {
+          "type": "number",
+          "description": "Subtotal in INR"
+        },
+        "total": {
+          "type": "number",
+          "description": "Total charged in INR"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["awaiting_whatsapp_confirmation", "confirmed", "crafted", "shipped", "out_for_delivery", "delivered"],
+          "description": "Current order fulfillment stage"
+        },
+        "trackingNumber": {
+          "type": "string",
+          "description": "Courier airwaybill tracking number",
+          "maxLength": 40
+        },
+        "itemsSummary": {
+          "type": "string",
+          "description": "Compact summary of purchased jewellery and clothing items",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": [
+        "orderId",
+        "userId",
+        "customerName",
+        "phoneE164",
+        "shippingAddress",
+        "paymentMethod",
+        "paymentStatus",
+        "paymentReference",
+        "subtotal",
+        "total",
+        "status",
+        "trackingNumber",
+        "itemsSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WhatsAppMessage": {
+      "title": "WhatsAppMessage",
+      "description": "Dispatched WhatsApp confirmation or tracking status update linked to an order.",
+      "type": "object",
+      "properties": {
+        "messageId": {
+          "type": "string",
+          "description": "Unique message identifier",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderId": {
+          "type": "string",
+          "description": "Parent order identifier",
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientPhone": {
+          "type": "string",
+          "description": "Recipient WhatsApp number in E.164 format",
+          "maxLength": 20,
+          "pattern": "^\\+[1-9][0-9]{6,15}$"
+        },
+        "eventType": {
+          "type": "string",
+          "enum": ["admin_alert", "awaiting_confirmation", "order_confirmed", "crafted", "shipped", "out_for_delivery", "delivered"],
+          "description": "Milestone that triggered the message"
+        },
+        "body": {
+          "type": "string",
+          "description": "WhatsApp message body text",
+          "maxLength": 1000
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["meta_cloud", "twilio", "sandbox_preview"],
+          "description": "Messaging transport provider"
+        },
+        "deliveryStatus": {
+          "type": "string",
+          "enum": ["sent", "delivered", "queued"],
+          "description": "Delivery state"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        }
+      },
+      "required": [
+        "messageId",
+        "orderId",
+        "userId",
+        "recipientPhone",
+        "eventType",
+        "body",
+        "provider",
+        "deliveryStatus",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private customer profile storing verified mobile number and WhatsApp notification preferences."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer jewellery and clothing orders scoped strictly to their owner UID."
+    },
+    "/orders/{orderId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/WhatsAppMessage" },
+      "description": "WhatsApp confirmation and tracking updates belonging to the parent order."
+    }
+  }
+}
