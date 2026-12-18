@@ -141,14 +141,18 @@ service cloud.firestore {
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
+        && existing().status != 'delivered'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
         && (
-          isAdmin() ||
+          (
+            isAdmin()
+            && incoming().status in ['awaiting_whatsapp_confirmation', 'confirmed', 'crafted', 'shipped', 'out_for_delivery', 'delivered']
+          ) ||
           (
             isVerifiedUser()
             && existing().userId == request.auth.uid
             && existing().status == 'awaiting_whatsapp_confirmation'
             && incoming().status == 'confirmed'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           )
         );
       allow delete: if false;
