@@ -439,7 +439,7 @@ export function CheckoutDrawer({
                       <span>
                         {confirmingWa
                           ? 'Confirming WhatsApp Reply...'
-                          : 'I've Sent It — Check Confirmation'}
+                          : "I've Sent It — Check Confirmation"}
                       </span>
                     </button>
                   </div>
