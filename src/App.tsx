@@ -500,9 +500,8 @@ export default function App() {
               </h1>
 
               <p className="text-base sm:text-lg text-[var(--text-secondary)] leading-relaxed max-w-xl">
-                Add pieces straight to your bag with zero login friction. Pay via COD, Card, or
-                Online UPI &amp; NetBanking, verify your PIN code, and confirm on WhatsApp to
-                unlock live courier tracking.
+                Add pieces straight to your bag with zero login friction. Pay securely by Cash on Delivery,
+                verify your PIN code, and confirm on WhatsApp to unlock live order tracking.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -522,7 +521,7 @@ export default function App() {
               </div>
 
               <div className="pt-4 border-t border-[var(--border)] flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
-                <span>COD, RuPay / Card &amp; UPI</span>
+                <span>Cash on Delivery</span>
                 <span aria-hidden="true">·</span>
                 <span>PIN Verified Delivery</span>
                 <span aria-hidden="true">·</span>
