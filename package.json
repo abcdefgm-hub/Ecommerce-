@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "predev": "[ -d node_modules/.bin ] || bun install || npm install",
-    "dev": "tsx server.ts",
-    "start": "node server.ts",
+    "dev": "tsx dev-server.ts",
+    "start": "tsx dev-server.ts",
     "prebuild": "[ -d node_modules/.bin ] || bun install || npm install",
     "build": "vite build",
     "prelint": "[ -d node_modules/.bin ] || bun install || npm install",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "deploy:cloudflare": "wrangler deploy"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
