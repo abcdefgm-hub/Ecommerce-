@@ -869,6 +869,15 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
   app.use('/api', apiRateLimit);
   app.use(express.json({ limit: '256kb' }));
 
+  app.get('/api/config/firebase', (_req: Request, res: Response) => {
+    const apiKey = envValue('FIREBASE_API_KEY');
+    if (!apiKey) {
+      res.status(503).json({ error: 'Firebase client configuration is unavailable.' });
+      return;
+    }
+    res.set('Cache-Control', 'public, max-age=300').json({ apiKey });
+  });
+
   app.get('/api/config/integrations', (_req: Request, res: Response) => {
     const { provider } = getWhatsAppConfig();
     const shopify = getShopifyConfig();
