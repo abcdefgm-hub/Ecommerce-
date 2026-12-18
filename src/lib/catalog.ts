@@ -1,5 +1,17 @@
 export type ProductCategory = 'jewellery' | 'clothing';
 
+// Resolve product photography through Vite's asset graph so production builds
+// emit fingerprinted URLs instead of broken /src/... development paths.
+const productImageFiles = import.meta.glob('../assets/images/*.jpg', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+}) as Record<string, string>;
+
+function productImage(filename: string): string {
+  return productImageFiles[`../assets/images/${filename}`] ?? '/images/product-image-unavailable.svg';
+}
+
 export interface ProductVariant {
   id: string;
   label: string;
@@ -72,7 +84,7 @@ export const CATALOG: ProductItem[] = [
     material: '2.5-micron 22k gold over BIS 925 silver',
     craftDetail: 'Hand-satin brushed bezel crafted in Jaipur with comfort-fit interior shank.',
     leadTime: 'Dispatches in 24 hours',
-    image: '/src/assets/images/jewellery_signet_ring_1797513699801.jpg',
+    image: productImage('jewellery_signet_ring_1797513699801.jpg'),
     alt: '22k brushed gold vermeil signet ring resting on pale limestone',
     finishes: [
       { id: '22k-gold', label: '22k Brushed Gold', swatchHex: '#C5A059' },
@@ -91,7 +103,7 @@ export const CATALOG: ProductItem[] = [
     material: 'Solid 18k gold & AAA freshwater pearl',
     craftDetail: 'Each organic pearl is individually bezel-cupped to preserve natural lustre.',
     leadTime: 'Dispatches in 24 hours',
-    image: '/src/assets/images/jewellery_pearl_earrings_1797513699593.jpg',
+    image: productImage('jewellery_pearl_earrings_1797513699593.jpg'),
     alt: 'Sculptural 18k gold drop earrings with luminous freshwater baroque pearls on travertine',
     finishes: [
       { id: 'warm-gold', label: '18k Warm Gold', swatchHex: '#D1AA66' },
@@ -110,7 +122,7 @@ export const CATALOG: ProductItem[] = [
     material: '22k gold vermeil over sterling silver',
     craftDetail: 'Micro-hinged flat links catch ambient light cleanly without kinking.',
     leadTime: 'Dispatches in 24 hours',
-    image: '/src/assets/images/jewellery_herringbone_chain_1797513701191.jpg',
+    image: productImage('jewellery_herringbone_chain_1797513701191.jpg'),
     alt: 'Fluid 22k gold herringbone flat collar chain necklace coiled on warm ivory stone',
     finishes: [
       { id: '22k-gold', label: '22k Gold', swatchHex: '#C5A059' },
@@ -128,7 +140,7 @@ export const CATALOG: ProductItem[] = [
     material: '62% Mulberry silk, 38% Handloom flax',
     craftDetail: 'Horn buttons, French-seamed interior lining, and removable waist belt.',
     leadTime: 'Ships within 48 hours',
-    image: '/src/assets/images/clothing_silk_trench_1797513700571.jpg',
+    image: productImage('clothing_silk_trench_1797513700571.jpg'),
     alt: 'Tailored stone-beige heavyweight mulberry silk-linen trench coat on walnut hanger',
     finishes: [
       { id: 'warm-stone', label: 'Warm Stone', swatchHex: '#C8BFA8' },
@@ -148,7 +160,7 @@ export const CATALOG: ProductItem[] = [
     material: '100% RWS Extrafine Merino Wool',
     craftDetail: '5-gauge textured bouclé yarn for effortless Indian evening layering.',
     leadTime: 'Ships within 24 hours',
-    image: '/src/assets/images/clothing_merino_cardigan_1797513701141.jpg',
+    image: productImage('clothing_merino_cardigan_1797513701141.jpg'),
     alt: 'Textured oat-ivory extrafine merino wool boucle knit cardigan folded on limestone',
     finishes: [
       { id: 'oat-ivory', label: 'Oat Ivory', swatchHex: '#E5DFD2' },
@@ -166,7 +178,7 @@ export const CATALOG: ProductItem[] = [
     material: '100% Heavyweight Pure Flax Linen',
     craftDetail: 'Extended tab waistband, corozo closures, and breathable bemberg half-lining.',
     leadTime: 'Ships within 24 hours',
-    image: '/src/assets/images/clothing_linen_trouser_1797513702384.jpg',
+    image: productImage('clothing_linen_trouser_1797513702384.jpg'),
     alt: 'Tailored wide-leg pleated flax linen trousers in slate-taupe in daylight studio',
     finishes: [
       { id: 'slate-taupe', label: 'Slate Taupe', swatchHex: '#7A746E' },
