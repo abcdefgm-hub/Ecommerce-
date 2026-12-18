@@ -45,9 +45,7 @@ const PAYMENT_OPTIONS: {
   title: string;
   subtitle: string;
 }[] = [
-  { id: 'cod', title: 'COD', subtitle: 'Cash or UPI QR on delivery' },
-  { id: 'card', title: 'Card', subtitle: 'RuPay, Visa, Mastercard' },
-  { id: 'online', title: 'Online', subtitle: 'UPI, GPay, PhonePe, NetBanking' },
+  { id: 'cod', title: 'Cash on Delivery', subtitle: 'Cash or UPI QR on delivery' },
 ];
 
 const INDIAN_BANKS = ['HDFC Bank', 'ICICI Bank', 'State Bank of India', 'Axis Bank', 'Kotak Mahindra'];
@@ -65,7 +63,7 @@ export function CheckoutDrawer({
 }: CheckoutDrawerProps) {
   const [step, setStep] = useState<'bag' | 'payment' | 'address' | 'placed'>('bag');
 
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('online');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [cardNetwork, setCardNetwork] = useState<'RuPay' | 'Visa' | 'Mastercard'>('RuPay');
   const [cardNumber, setCardNumber] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
