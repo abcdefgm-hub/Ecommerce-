@@ -1025,6 +1025,15 @@ async function createApp() {
       return;
     }
 
+    // Fail closed: gateway intents are not payment proof. This endpoint does not
+    // yet verify Razorpay/Cashfree signatures or authenticated provider webhooks.
+    if (paymentMethod !== 'cod') {
+      res.status(503).json({
+        error: 'Online payments are temporarily unavailable. Please choose Cash on Delivery.',
+      });
+      return;
+    }
+
     const addressInput =
       req.body?.address && typeof req.body.address === 'object'
         ? (req.body.address as Record<string, unknown>)
