@@ -376,8 +376,12 @@ async function writeStore(data: StoreData): Promise<void> {
 }
 
 function signOrderTrackingToken(orderId: string, phoneE164: string): string {
+  const signingSecret = envValue('SESSION_SECRET');
+  if (!signingSecret) {
+    throw new Error('Order tracking signing secret is not configured.');
+  }
   return crypto
-    .createHmac('sha256', envValue('SESSION_SECRET') || 'local-development-secret-change-me')
+    .createHmac('sha256', signingSecret)
     .update(`${orderId}:${phoneE164}`)
     .digest('base64url');
 }
@@ -1499,12 +1503,16 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
   app.get('/api/health', async (_req: Request, res: Response) => {
     try {
       if (workerMode && !orderDatabase) throw new Error('D1 binding is missing');
+      if (workerMode && (!envValue('SESSION_SECRET') || !envValue('FIREBASE_API_KEY'))) {
+        throw new Error('A required runtime secret is missing');
+      }
       if (orderDatabase) await orderDatabase.prepare('SELECT COUNT(*) AS order_count FROM orders').all();
       res.json({
         ok: true,
         service: 'sora-loom-api',
         storage: orderDatabase ? 'cloudflare-d1' : 'local-file',
         database: orderDatabase ? 'connected' : 'local',
+        requiredSecrets: workerMode ? 'configured' : 'not-checked',
       });
     } catch {
       res.status(503).json({ ok: false, service: 'sora-loom-api', database: 'unavailable' });
