@@ -4,7 +4,8 @@ Premium jewellery and tailored clothing storefront for India (INR), deployed on 
 
 ## Production capability status
 
-- **Checkout:** Cash on Delivery (COD) is the only enabled payment method. Card, UPI, NetBanking, and wallets are not implemented as live gateway payments; adding gateway credentials alone does not activate them.
+- **Checkout:** Card, UPI, NetBanking, and wallets are available in clearly labelled demo mode when `PAYMENTS_DEMO_MODE=true`. Demo orders are marked unpaid, never collect card/UPI credentials, and are excluded from live Shopify and WhatsApp dispatch. COD remains a real order flow. This is not a live payment gateway: connect and verify Razorpay/Cashfree/another provider before accepting online money.
+- **Payment launch checklist:** Before live online checkout, set `PAYMENTS_DEMO_MODE=false`, configure the selected gateway's server credentials, create payment orders server-side, verify signatures/webhooks, and only then mark an order paid.
 - **WhatsApp:** Outbound Meta Cloud API and Twilio sending are supported when credentials are configured. Without credentials, messages are preview-only and are not delivered. Customer replies are accepted only from authenticated provider webhooks.
 - **WhatsApp customer links:** The customer's prefilled reply link must point to the store's WhatsApp number. Configure `ADMIN_WHATSAPP_NUMBER` in E.164 format (for example, `+91...`).
 - **Meta WhatsApp webhook:** Configure `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, and `ADMIN_WHATSAPP_NUMBER`. Set the Meta callback URL to `https://<your-domain>/api/whatsapp/webhook`, subscribe to message events, and complete Meta's verification handshake.
@@ -42,7 +43,8 @@ Premium jewellery and tailored clothing storefront for India (INR), deployed on 
 - Confirm the customer WhatsApp message arrives and that a real inbound `CONFIRM <order-id>` webhook advances the order. Never use a client-side click as proof of WhatsApp delivery.
 - Test admin login with the intended Google account and confirm non-admin accounts cannot access orders.
 - Test all product images and the order tracker on desktop and mobile.
-- Do not enable paid online checkout until a payment gateway flow, server-side payment verification, and webhook signature verification have been implemented and tested.
+- Confirm card/online checkout is labelled DEMO, creates `pending_demo` unpaid orders, and never requests card CVV or bank credentials.
+- Do not accept live online payments until a payment gateway flow, server-side payment verification, and webhook signature verification have been implemented and tested.
 
 ## Included Files
 
