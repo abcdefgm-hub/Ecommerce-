@@ -490,7 +490,11 @@ async function dispatchWhatsAppMessage(params: {
   const { provider } = getWhatsAppConfig();
   const messageId = `wa_${crypto.randomBytes(8).toString('hex')}`;
   const sentAt = new Date().toISOString();
-  const waDeepLink = buildWaDeepLink(params.recipientPhone, params.body);
+  const waDestination =
+    params.audience === 'customer'
+      ? normalizeIndianPhone(envValue('ADMIN_WHATSAPP_NUMBER') || '')
+      : params.recipientPhone;
+  const waDeepLink = buildWaDeepLink(waDestination, params.body);
 
   if (provider === 'meta_cloud' && E164_REGEX.test(params.recipientPhone)) {
     const phoneNumberId = envValue('WHATSAPP_PHONE_NUMBER_ID')!;
@@ -1431,7 +1435,7 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     }
 
     const phoneE164 = normalizeIndianPhone(rawFrom);
-    const match = rawText.toUpperCase().match(/\\bCONFIRM\\s+(SL-[A-Z0-9]{4,12})\\b/);
+    const match = rawText.toUpperCase().match(/\bCONFIRM\s+(SL-[A-Z0-9]{4,12})\b/);
     if (!phoneE164 || !match) {
       res.status(200).json({ ignored: true });
       return;
