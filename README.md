@@ -10,7 +10,7 @@ Premium jewellery and tailored clothing storefront for India (INR), deployed on 
 - **Meta WhatsApp webhook:** Configure `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, and `ADMIN_WHATSAPP_NUMBER`. Set the Meta callback URL to `https://<your-domain>/api/whatsapp/webhook`, subscribe to message events, and complete Meta's verification handshake.
 - **Twilio WhatsApp webhook:** Configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`, and `ADMIN_WHATSAPP_NUMBER`. Set the inbound webhook URL to `https://<your-domain>/api/whatsapp/webhook`.
 - **Shopify:** Optional order sync requires `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_ADMIN_ACCESS_TOKEN`, and a dedicated `SHOPIFY_WEBHOOK_SECRET`. The webhook rejects requests unless the raw-body signature validates.
-- **Firebase:** Set `FIREBASE_API_KEY` as a Cloudflare Worker secret, restrict the key by HTTP referrer and allowed APIs in Google Cloud, and verify Firebase Authentication authorized domains and Firestore rules.
+- **Firebase:** Set `FIREBASE_API_KEY` and a strong random `SESSION_SECRET` as Cloudflare Worker secrets, restrict the Firebase key by HTTP referrer and allowed APIs in Google Cloud, and verify Firebase Authentication authorized domains and Firestore rules.
 - **Admin:** Set `ADMIN_EMAIL` to the client's verified Google account email and verify that account can sign in.
 
 ## Quick Start
