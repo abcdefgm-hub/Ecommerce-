@@ -865,13 +865,48 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     legacyHeaders: false,
     store: makeRateLimitStore(apiRateLimitBinding, 'api', 120),
   });
-  const sensitiveRateLimit = rateLimit({
-    windowMs: 60_000,
-    limit: 10,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    store: makeRateLimitStore(sensitiveRateLimitBinding, 'sensitive', 10),
-  });
+  const sensitiveFallbackBuckets = new Map<string, { count: number; resetAt: number }>();
+  const sensitiveRateLimit = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    const clientIp = req.get('cf-connecting-ip') || req.ip || 'unknown';
+    if (sensitiveRateLimitBinding) {
+      try {
+        const result = await sensitiveRateLimitBinding.limit({ key: `sensitive:${clientIp}` });
+        if (!result.success) {
+          res.set('Retry-After', '60').status(429).json({ error: 'Too many requests. Please try again shortly.' });
+          return;
+        }
+        next();
+        return;
+      } catch {
+        if (workerMode) {
+          res.status(503).json({ error: 'Request protection is temporarily unavailable.' });
+          return;
+        }
+      }
+    } else if (workerMode) {
+      res.status(503).json({ error: 'Request protection is not configured.' });
+      return;
+    }
+
+    const now = Date.now();
+    const resetAt = Math.floor(now / 60_000) * 60_000 + 60_000;
+    let bucket = sensitiveFallbackBuckets.get(clientIp);
+    if (!bucket || bucket.resetAt <= now) {
+      bucket = { count: 0, resetAt };
+      sensitiveFallbackBuckets.set(clientIp, bucket);
+    }
+    bucket.count += 1;
+    if (bucket.count > 10) {
+      res.set('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))))
+        .status(429).json({ error: 'Too many requests. Please try again shortly.' });
+      return;
+    }
+    next();
+  };
   app.use(expressApiRateLimit);
   app.use(express.json({ limit: '256kb' }));
 
