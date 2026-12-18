@@ -67,7 +67,7 @@ export interface OrderRecord {
   paymentMethod: PaymentMethod;
   paymentChannelLabel: string;
   paymentGateway: string;
-  paymentStatus: 'paid' | 'pending_cod';
+  paymentStatus: 'paid' | 'pending_cod' | 'pending_demo';
   paymentReference: string;
   subtotal: number;
   shippingFee: number;
