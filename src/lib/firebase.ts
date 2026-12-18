@@ -17,7 +17,18 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+const firebaseKeyResponse = await fetch('/api/config/firebase', {
+  headers: { Accept: 'application/json' },
+});
+if (!firebaseKeyResponse.ok) {
+  throw new Error('Firebase configuration is unavailable. Check the Worker FIREBASE_API_KEY secret.');
+}
+const firebaseKeyConfig = (await firebaseKeyResponse.json()) as { apiKey?: string };
+if (!firebaseKeyConfig.apiKey) {
+  throw new Error('Firebase API key is missing from the runtime configuration.');
+}
+
+const app = initializeApp({ ...firebaseConfig, apiKey: firebaseKeyConfig.apiKey });
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
