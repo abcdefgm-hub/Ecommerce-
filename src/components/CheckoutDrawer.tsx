@@ -281,28 +281,29 @@ export function CheckoutDrawer({
     setConfirmingWa(true);
     setError(null);
     try {
-      const resp = await fetch(
-        `/api/orders/${encodeURIComponent(placedOrder.orderId)}/confirm-whatsapp`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(placedOrder.trackingToken
-              ? { 'x-order-token': placedOrder.trackingToken }
-              : {}),
-          },
-          body: JSON.stringify({ phone: placedOrder.phoneE164 }),
-        }
-      );
+      const query = new URLSearchParams({
+        orderId: placedOrder.orderId,
+        phone: placedOrder.phoneE164,
+      });
+      const resp = await fetch(`/api/orders/track?${query.toString()}`, {
+        headers: {
+          ...(placedOrder.trackingToken
+            ? { 'x-order-token': placedOrder.trackingToken }
+            : {}),
+        },
+      });
       const data = (await resp.json()) as { order?: OrderRecord; error?: string };
       if (!resp.ok || !data.order) {
-        setError(data.error || 'Could not confirm order on WhatsApp.');
+        setError(data.error || 'Could not check WhatsApp confirmation yet.');
         return;
       }
       setPlacedOrder(data.order);
       onOrderUpdated(data.order);
+      if (!data.order.whatsappConfirmed) {
+        setError('WhatsApp has not confirmed this order yet. Send the prefilled CONFIRM message, then check again.');
+      }
     } catch {
-      setError('Network error confirming WhatsApp status.');
+      setError('Network error checking WhatsApp confirmation.');
     } finally {
       setConfirmingWa(false);
     }
@@ -438,7 +439,7 @@ export function CheckoutDrawer({
                       <span>
                         {confirmingWa
                           ? 'Confirming WhatsApp Reply...'
-                          : 'I Confirmed on WhatsApp — Track Order'}
+                          : 'I've Sent It — Check Confirmation'}
                       </span>
                     </button>
                   </div>
