@@ -404,6 +404,43 @@ function verifyOrderAuthorization(order: OrderRecord, req: Request): boolean {
   return Boolean(normalizedPhone && normalizedPhone === order.phoneE164);
 }
 
+function safeSignatureEqual(actual: string, expected: string): boolean {
+  const actualBytes = Buffer.from(actual);
+  const expectedBytes = Buffer.from(expected);
+  return actualBytes.length === expectedBytes.length && crypto.timingSafeEqual(actualBytes, expectedBytes);
+}
+
+function verifyMetaWhatsAppSignature(req: Request): boolean {
+  const appSecret = envValue('WHATSAPP_APP_SECRET') || '';
+  const signature = req.get('x-hub-signature-256') || '';
+  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+  if (!appSecret || !rawBody || !signature.startsWith('sha256=')) return false;
+  const expected = `sha256=${crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex')}`;
+  return safeSignatureEqual(signature, expected);
+}
+
+function verifyTwilioWhatsAppSignature(req: Request): boolean {
+  const authToken = envValue('TWILIO_AUTH_TOKEN') || '';
+  const signature = req.get('x-twilio-signature') || '';
+  const host = req.get('x-forwarded-host') || req.get('host') || '';
+  const forwardedProto = req.get('x-forwarded-proto')?.split(',')[0].trim();
+  const protocol = forwardedProto || req.protocol;
+  if (!authToken || !signature || !host) return false;
+
+  const signedUrl = `${protocol}://${host}${req.originalUrl}`;
+  const params = req.body && typeof req.body === 'object'
+    ? req.body as Record<string, unknown>
+    : {};
+  let signedData = signedUrl;
+  for (const key of Object.keys(params).sort()) {
+    const value = params[key];
+    const values = Array.isArray(value) ? value.map(String).sort() : [String(value ?? '')];
+    for (const item of values) signedData += key + item;
+  }
+  const expected = crypto.createHmac('sha1', authToken).update(signedData).digest('base64');
+  return safeSignatureEqual(signature, expected);
+}
+
 function getWhatsAppConfig(): { provider: WhatsAppProvider } {
   if (envValue('WHATSAPP_ACCESS_TOKEN') && envValue('WHATSAPP_PHONE_NUMBER_ID')) {
     return { provider: 'meta_cloud' };
@@ -908,7 +945,13 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     next();
   };
   app.use(expressApiRateLimit);
-  app.use(express.json({ limit: '256kb' }));
+  app.use(express.json({
+    limit: '256kb',
+    verify: (req, _res, buf) => {
+      (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+    },
+  }));
+  app.use(express.urlencoded({ extended: false, limit: '64kb' }));
 
   app.get('/api/config/firebase', (_req: Request, res: Response) => {
     const apiKey = envValue('FIREBASE_API_KEY');
@@ -1330,23 +1373,65 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     });
   });
 
-  // Inbound WhatsApp webhook (Meta Cloud / Twilio) when customer replies CONFIRM SL-XXXX
-  app.post('/api/whatsapp/webhook', async (req: Request, res: Response) => {
-    const rawFrom =
+  // Meta webhook handshake. The verify token is independent of the outbound API token.
+  app.get('/api/whatsapp/webhook', sensitiveRateLimit, (req: Request, res: Response) => {
+    const verifyToken = envValue('WHATSAPP_VERIFY_TOKEN') || '';
+    const mode = typeof req.query['hub.mode'] === 'string' ? req.query['hub.mode'] : '';
+    const suppliedToken = typeof req.query['hub.verify_token'] === 'string' ? req.query['hub.verify_token'] : '';
+    const challenge = typeof req.query['hub.challenge'] === 'string' ? req.query['hub.challenge'] : '';
+    if (verifyToken && mode === 'subscribe' && safeSignatureEqual(suppliedToken, verifyToken) && challenge) {
+      res.type('text/plain').status(200).send(challenge);
+      return;
+    }
+    res.status(403).send('Webhook verification failed.');
+  });
+
+  // Inbound WhatsApp webhook. Never trust sender/body fields without provider authentication.
+  app.post('/api/whatsapp/webhook', sensitiveRateLimit, async (req: Request, res: Response) => {
+    const { provider } = getWhatsAppConfig();
+    const signatureValid =
+      provider === 'meta_cloud'
+        ? verifyMetaWhatsAppSignature(req)
+        : provider === 'twilio'
+          ? verifyTwilioWhatsAppSignature(req)
+          : false;
+    if (!signatureValid) {
+      res.status(provider === 'sandbox_preview' ? 503 : 401).json({
+        error: 'WhatsApp webhook is not configured or its signature is invalid.',
+      });
+      return;
+    }
+
+    let rawFrom =
       typeof req.body?.From === 'string'
         ? req.body.From.replace(/^whatsapp:/, '')
         : typeof req.body?.from === 'string'
           ? req.body.from
           : '';
-    const rawText =
+    let rawText =
       typeof req.body?.Body === 'string'
         ? req.body.Body
         : typeof req.body?.text === 'string'
           ? req.body.text
           : '';
 
+    // Meta Cloud API delivers messages inside entry[].changes[].value.messages[].
+    if (Array.isArray(req.body?.entry)) {
+      for (const entry of req.body.entry) {
+        for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
+          const message = Array.isArray(change?.value?.messages) ? change.value.messages[0] : null;
+          if (message?.from && message?.type === 'text' && message?.text?.body) {
+            rawFrom = String(message.from);
+            rawText = String(message.text.body);
+            break;
+          }
+        }
+        if (rawFrom && rawText) break;
+      }
+    }
+
     const phoneE164 = normalizeIndianPhone(rawFrom);
-    const match = rawText.toUpperCase().match(/\bCONFIRM\s+(SL-[A-Z0-9]{4,12})\b/);
+    const match = rawText.toUpperCase().match(/\\bCONFIRM\\s+(SL-[A-Z0-9]{4,12})\\b/);
     if (!phoneE164 || !match) {
       res.status(200).json({ ignored: true });
       return;
@@ -1379,28 +1464,19 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     res.status(200).json({ ok: true });
   });
 
-  // Inbound Shopify webhook when Admin updates fulfillment in Shopify Admin
-  app.post('/api/shopify/webhook', async (req: Request, res: Response) => {
-    const hmacHeader =
-      typeof req.headers['x-shopify-hmac-sha256'] === 'string'
-        ? req.headers['x-shopify-hmac-sha256']
-        : '';
-    const secret = envValue('SHOPIFY_WEBHOOK_SECRET') || envValue('SHOPIFY_ADMIN_ACCESS_TOKEN') || '';
-    if (secret) {
-      if (!hmacHeader) {
-        res.status(401).json({ error: 'Missing Shopify webhook signature.' });
-        return;
-      }
-      const digest = crypto
-        .createHmac('sha256', secret)
-        .update(JSON.stringify(req.body || {}))
-        .digest('base64');
-      const a = Buffer.from(hmacHeader);
-      const b = Buffer.from(digest);
-      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-        res.status(401).json({ error: 'Invalid Shopify webhook signature.' });
-        return;
-      }
+  // Inbound Shopify webhook. Require the dedicated webhook signing secret and verify raw bytes.
+  app.post('/api/shopify/webhook', sensitiveRateLimit, async (req: Request, res: Response) => {
+    const signature = req.get('x-shopify-hmac-sha256') || '';
+    const secret = envValue('SHOPIFY_WEBHOOK_SECRET') || '';
+    const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+    if (!secret || !rawBody || !signature) {
+      res.status(503).json({ error: 'Shopify webhook signing is not configured.' });
+      return;
+    }
+    const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('base64');
+    if (!safeSignatureEqual(signature, expected)) {
+      res.status(401).json({ error: 'Invalid Shopify webhook signature.' });
+      return;
     }
 
     const orderName = typeof req.body?.name === 'string' ? req.body.name.trim().toUpperCase() : '';
