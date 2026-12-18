@@ -2,7 +2,7 @@
 
 ## 1. Data Invariants
 1. A `UserProfile` document at `/users/{userId}` can only be read, created, or updated by the verified owner (`request.auth.uid == userId`), never listed globally, and must contain a valid E.164 `phoneE164`.
-2. An `Order` document at `/orders/{orderId}` cannot exist without `userId == request.auth.uid`, valid `paymentMethod` (`card | upi | wallet | cod`), non-negative totals (`total > 0`), and valid `status`.
+2. An `Order` document at `/orders/{orderId}` cannot exist without `userId == request.auth.uid`, valid `paymentMethod` (`card | online | cod`), valid `paymentStatus` (`paid | pending_cod | pending_demo`), non-negative totals (`total > 0`), and valid `status`. Demo card/online orders must remain `pending_demo` and must never be represented as paid.
 3. Once an `Order` reaches `status == 'delivered'`, no client updates are permitted (terminal state lock).
 4. A `WhatsAppMessage` document at `/orders/{orderId}/messages/{messageId}` cannot exist unless its parent `/orders/{orderId}` exists and is owned by `request.auth.uid`.
 5. All timestamps (`createdAt`, `updatedAt`) must equal `request.time`.
