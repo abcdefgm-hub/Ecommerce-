@@ -1321,8 +1321,19 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     res.status(200).json({ ok: true });
   });
 
-  app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, service: 'sora-loom-api', storage: orderDatabase ? 'cloudflare-d1' : 'local-file' });
+  app.get('/api/health', async (_req: Request, res: Response) => {
+    try {
+      if (workerMode && !orderDatabase) throw new Error('D1 binding is missing');
+      if (orderDatabase) await orderDatabase.prepare('SELECT 1 AS ok').all();
+      res.json({
+        ok: true,
+        service: 'sora-loom-api',
+        storage: orderDatabase ? 'cloudflare-d1' : 'local-file',
+        database: orderDatabase ? 'connected' : 'local',
+      });
+    } catch {
+      res.status(503).json({ ok: false, service: 'sora-loom-api', database: 'unavailable' });
+    }
   });
 
   if (!workerMode) {
