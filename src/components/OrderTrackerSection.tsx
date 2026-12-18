@@ -199,7 +199,9 @@ export function OrderTrackerSection({
                               {ord.items.map((i) => i.name).join(', ')}
                             </span>
                             <span className="shrink-0">
-                              {ord.whatsappConfirmed ? 'Tracking Active' : 'Confirm WhatsApp'}
+                              {ord.paymentStatus === 'pending_demo'
+                                ? 'Demo · Unpaid'
+                                : ord.whatsappConfirmed ? 'Tracking Active' : 'Confirm WhatsApp'}
                             </span>
                           </div>
                         </button>
