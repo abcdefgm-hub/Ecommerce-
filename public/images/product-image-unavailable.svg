@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" role="img" aria-labelledby="title">
+  <title id="title">Sora &amp; Loom product image coming soon</title>
+  <defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#eee4d4"/><stop offset="1" stop-color="#c9ad83"/></linearGradient></defs>
+  <rect width="1200" height="900" fill="url(#g)"/>
+  <circle cx="600" cy="390" r="180" fill="none" stroke="#8c704b" stroke-width="8" opacity=".7"/>
+  <path d="M600 220v340M430 390h340" stroke="#8c704b" stroke-width="2" opacity=".35"/>
+  <text x="600" y="680" text-anchor="middle" font-family="Georgia,serif" font-size="44" letter-spacing="8" fill="#4b3826">SORA &amp; LOOM</text>
+  <text x="600" y="735" text-anchor="middle" font-family="Arial,sans-serif" font-size="18" letter-spacing="5" fill="#4b3826">FINE JEWELLERY · READY-TO-WEAR</text>
+</svg>
