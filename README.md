@@ -1,6 +1,17 @@
 # Sora & Loom India
 
-Fine jewellery and tailored ready-to-wear storefront for India (`₹` INR) with zero-login checkout, Indian payment options (COD, Card, UPI / NetBanking / Wallets), 6-digit PIN code verification, WhatsApp order confirmation & live courier tracking, Shopify Admin order sync, and automatic Google-authenticated Admin Mode.
+Premium jewellery and tailored clothing storefront for India (INR), deployed on Cloudflare Workers with Cloudflare D1 order storage, product photography, Google-authenticated admin access, PIN validation, and customer order tracking.
+
+## Production capability status
+
+- **Checkout:** Cash on Delivery (COD) is the only enabled payment method. Card, UPI, NetBanking, and wallets are not implemented as live gateway payments; adding gateway credentials alone does not activate them.
+- **WhatsApp:** Outbound Meta Cloud API and Twilio sending are supported when credentials are configured. Without credentials, messages are preview-only and are not delivered. Customer replies are accepted only from authenticated provider webhooks.
+- **WhatsApp customer links:** The customer's prefilled reply link must point to the store's WhatsApp number. Configure `ADMIN_WHATSAPP_NUMBER` in E.164 format (for example, `+91...`).
+- **Meta WhatsApp webhook:** Configure `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, and `ADMIN_WHATSAPP_NUMBER`. Set the Meta callback URL to `https://<your-domain>/api/whatsapp/webhook`, subscribe to message events, and complete Meta's verification handshake.
+- **Twilio WhatsApp webhook:** Configure `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`, and `ADMIN_WHATSAPP_NUMBER`. Set the inbound webhook URL to `https://<your-domain>/api/whatsapp/webhook`.
+- **Shopify:** Optional order sync requires `SHOPIFY_STORE_DOMAIN`, `SHOPIFY_ADMIN_ACCESS_TOKEN`, and a dedicated `SHOPIFY_WEBHOOK_SECRET`. The webhook rejects requests unless the raw-body signature validates.
+- **Firebase:** Set `FIREBASE_API_KEY` as a Cloudflare Worker secret, restrict the key by HTTP referrer and allowed APIs in Google Cloud, and verify Firebase Authentication authorized domains and Firestore rules.
+- **Admin:** Set `ADMIN_EMAIL` to the client's verified Google account email and verify that account can sign in.
 
 ## Quick Start
 
@@ -8,26 +19,35 @@ Fine jewellery and tailored ready-to-wear storefront for India (`₹` INR) with 
    ```bash
    npm install
    ```
-2. Copy `.env.example` to `.env` and fill in the integrations you want to activate (leave blank to run in sandbox/preview mode):
-   - **Indian Payments**: `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` or `CASHFREE_APP_ID` / `CASHFREE_SECRET_KEY`
-   - **WhatsApp Business**: `ADMIN_WHATSAPP_NUMBER` + Meta Cloud API (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`) or Twilio (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`)
-   - **Shopify Store Sync**: `SHOPIFY_STORE_DOMAIN` (e.g. `your-store.myshopify.com`), `SHOPIFY_ADMIN_ACCESS_TOKEN`, `SHOPIFY_API_VERSION`, `SHOPIFY_WEBHOOK_SECRET`
-   - **Admin Gmail**: `ADMIN_EMAIL` (defaults to `mohanmohanabcdefgm@gmail.com`)
-3. Run development server (Express + Vite on port `3000`):
+2. Copy `.env.example` to `.env` and set only the integrations you have actually configured. For Cloudflare production, create the values as Worker secrets rather than committing them to source.
+3. Run the development server:
    ```bash
    npm run dev
    ```
-4. Build & run production bundle (already pre-built in `dist/`):
+4. Type-check and build:
    ```bash
+   npm run lint
    npm run build
-   npm start
    ```
+5. Deploy with Wrangler:
+   ```bash
+   npm run deploy:cloudflare
+   ```
+
+## Production smoke checks
+
+- `GET /api/health` must return `200`, `ok: true`, and `storage: cloudflare-d1`.
+- `GET /api/config/integrations` reports which optional services are actually configured. Do not interpret `sandbox_preview` as a delivered WhatsApp message.
+- Complete a low-value COD test order only after the client has approved a production test. Confirm it appears in D1 and the admin panel.
+- Confirm the customer WhatsApp message arrives and that a real inbound `CONFIRM <order-id>` webhook advances the order. Never use a client-side click as proof of WhatsApp delivery.
+- Test admin login with the intended Google account and confirm non-admin accounts cannot access orders.
+- Test all product images and the order tracker on desktop and mobile.
+- Do not enable paid online checkout until a payment gateway flow, server-side payment verification, and webhook signature verification have been implemented and tested.
 
 ## Included Files
 
-- `src/` — React + TypeScript storefront, catalog configurator, checkout drawer, customer WhatsApp tracking section, and admin console
-- `server.ts` — Express API server (INR pricing verification, PIN code check, payment intents, WhatsApp dispatch/webhook, Shopify sync/webhook, Google ID token admin verification)
-- `dist/` — Compiled production frontend bundle
-- `public/` — Self-hosted fonts and favicon
+- `src/` — React + TypeScript storefront, catalog, checkout, order tracker, and admin console
+- `server.ts` — Express API, D1 persistence, PIN validation, COD orders, signed WhatsApp/Shopify webhooks, and Firebase admin-token verification
+- `worker.ts` / `wrangler.jsonc` — Cloudflare Worker entry point and bindings
 - `firestore.rules`, `firebase-blueprint.json`, `firebase-applet-config.json` — Firebase configuration and security rules
-- `.env.example` — Environment variable template
+- `.env.example` — Local integration variable template
