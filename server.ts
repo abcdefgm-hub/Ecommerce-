@@ -496,7 +496,8 @@ async function dispatchWhatsAppMessage(params: {
     recipientPhone: params.recipientPhone,
     body: params.body,
     provider: 'sandbox_preview',
-    deliveryStatus: 'delivered',
+    // The browser deep link still needs customer/admin action; not delivered.
+    deliveryStatus: 'queued',
     waDeepLink,
     sentAt,
   };
@@ -921,6 +922,15 @@ async function createApp() {
     const paymentMethod = req.body?.paymentMethod as PaymentMethod;
     if (!['cod', 'card', 'online'].includes(paymentMethod)) {
       res.status(400).json({ error: 'Select COD, Card, or Online payment.' });
+      return;
+    }
+
+    // Do not create gateway orders until the matching payment-verification and
+    // capture flow is implemented. COD remains available.
+    if (paymentMethod !== 'cod') {
+      res.status(503).json({
+        error: 'Online payments are temporarily unavailable. Please choose Cash on Delivery.',
+      });
       return;
     }
 
