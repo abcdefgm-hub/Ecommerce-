@@ -173,10 +173,25 @@ const UPI_REGEX = /^[\w.\-]{2,64}@[a-zA-Z]{2,32}$/;
 const SHOPIFY_DOMAIN_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9-]*\.myshopify\.com$/;
 
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'mohanmohanabcdefgm@gmail.com').trim().toLowerCase();
-const SIGNING_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STORE_PATH = path.resolve(DATA_DIR, 'orders.json');
 const FIREBASE_CONFIG_PATH = path.resolve(process.cwd(), 'firebase-applet-config.json');
+
+interface D1PreparedStatementLike {
+  bind(...values: unknown[]): D1PreparedStatementLike;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+}
+interface D1DatabaseLike {
+  prepare(sql: string): D1PreparedStatementLike;
+  batch<T = unknown>(statements: D1PreparedStatementLike[]): Promise<T[]>;
+}
+let orderDatabase: D1DatabaseLike | null = null;
+const runtimeEnvironment: Record<string, string> = {};
+export function configureOrderDatabase(database: D1DatabaseLike): void { orderDatabase = database; }
+export function configureRuntimeEnvironment(values: Record<string, unknown>): void {
+  for (const [key, value] of Object.entries(values)) if (typeof value === 'string') runtimeEnvironment[key] = value;
+}
+function envValue(name: string): string | undefined { return runtimeEnvironment[name] ?? process.env[name]; }
 
 let writeChain: Promise<void> = Promise.resolve();
 let cachedFirebaseProjectId: string | null = null;
@@ -205,6 +220,11 @@ function normalizeIndianPhone(raw: string): string {
 async function getFirebaseProjectId(): Promise<string> {
   if (cachedFirebaseProjectId) return cachedFirebaseProjectId;
   try {
+    const configuredProjectId = envValue('FIREBASE_PROJECT_ID');
+    if (configuredProjectId) {
+      cachedFirebaseProjectId = configuredProjectId;
+      return cachedFirebaseProjectId;
+    }
     const raw = await fs.readFile(FIREBASE_CONFIG_PATH, 'utf8');
     const parsed = JSON.parse(raw) as { projectId?: string };
     cachedFirebaseProjectId = parsed.projectId || '';
@@ -314,19 +334,27 @@ function sanitizeOrderForCustomer(order: OrderRecord, trackingToken?: string): O
 }
 
 async function readStore(): Promise<StoreData> {
+  if (orderDatabase) {
+    const result = await orderDatabase.prepare('SELECT payload FROM orders ORDER BY created_at DESC').all<{ payload: string }>();
+    return { orders: result.results.map((row) => JSON.parse(row.payload) as OrderRecord) };
+  }
   try {
     const raw = await fs.readFile(STORE_PATH, 'utf8');
     const parsed = JSON.parse(raw) as StoreData;
-    if (Array.isArray(parsed.orders)) {
-      return parsed;
-    }
-    return { orders: [] };
+    return Array.isArray(parsed.orders) ? parsed : { orders: [] };
   } catch {
     return { orders: [] };
   }
 }
-
 async function writeStore(data: StoreData): Promise<void> {
+  if (orderDatabase) {
+    const statements = data.orders.map((order) =>
+      orderDatabase!.prepare('INSERT INTO orders (order_id, created_at, payload) VALUES (?1, ?2, ?3) ON CONFLICT(order_id) DO UPDATE SET created_at = excluded.created_at, payload = excluded.payload')
+        .bind(order.orderId, order.createdAt, JSON.stringify(order))
+    );
+    if (statements.length > 0) await orderDatabase.batch(statements);
+    return;
+  }
   const job = writeChain.then(async () => {
     await fs.mkdir(DATA_DIR, { recursive: true });
     const tmpPath = `${STORE_PATH}.tmp`;
@@ -367,13 +395,13 @@ function verifyOrderAuthorization(order: OrderRecord, req: Request): boolean {
 }
 
 function getWhatsAppConfig(): { provider: WhatsAppProvider } {
-  if (process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
+  if (envValue('WHATSAPP_ACCESS_TOKEN') && envValue('WHATSAPP_PHONE_NUMBER_ID')) {
     return { provider: 'meta_cloud' };
   }
   if (
-    process.env.TWILIO_ACCOUNT_SID &&
-    process.env.TWILIO_AUTH_TOKEN &&
-    process.env.TWILIO_WHATSAPP_FROM
+    envValue('TWILIO_ACCOUNT_SID') &&
+    envValue('TWILIO_AUTH_TOKEN') &&
+    envValue('TWILIO_WHATSAPP_FROM')
   ) {
     return { provider: 'twilio' };
   }
@@ -386,9 +414,9 @@ function getShopifyConfig(): {
   accessToken: string;
   apiVersion: string;
 } {
-  const storeDomain = (process.env.SHOPIFY_STORE_DOMAIN || '').trim().toLowerCase();
-  const accessToken = (process.env.SHOPIFY_ADMIN_ACCESS_TOKEN || '').trim();
-  const apiVersion = (process.env.SHOPIFY_API_VERSION || '2025-01').trim();
+  const storeDomain = (envValue('SHOPIFY_STORE_DOMAIN') || '').trim().toLowerCase();
+  const accessToken = (envValue('SHOPIFY_ADMIN_ACCESS_TOKEN') || '').trim();
+  const apiVersion = (envValue('SHOPIFY_API_VERSION') || '2025-01').trim();
   const validDomain = SHOPIFY_DOMAIN_REGEX.test(storeDomain);
   return {
     configured: Boolean(validDomain && accessToken),
@@ -418,8 +446,8 @@ async function dispatchWhatsAppMessage(params: {
   const waDeepLink = buildWaDeepLink(params.recipientPhone, params.body);
 
   if (provider === 'meta_cloud' && E164_REGEX.test(params.recipientPhone)) {
-    const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID!;
-    const accessToken = process.env.WHATSAPP_ACCESS_TOKEN!;
+    const phoneNumberId = envValue('WHATSAPP_PHONE_NUMBER_ID')!;
+    const accessToken = envValue('WHATSAPP_ACCESS_TOKEN')!;
     try {
       const resp = await fetch(`https://graph.facebook.com/v21.0/${phoneNumberId}/messages`, {
         method: 'POST',
@@ -451,9 +479,9 @@ async function dispatchWhatsAppMessage(params: {
       // Fallback cleanly
     }
   } else if (provider === 'twilio' && E164_REGEX.test(params.recipientPhone)) {
-    const sid = process.env.TWILIO_ACCOUNT_SID!;
-    const authToken = process.env.TWILIO_AUTH_TOKEN!;
-    const fromNumber = process.env.TWILIO_WHATSAPP_FROM!;
+    const sid = envValue('TWILIO_ACCOUNT_SID')!;
+    const authToken = envValue('TWILIO_AUTH_TOKEN')!;
+    const fromNumber = envValue('TWILIO_WHATSAPP_FROM')!;
     try {
       const form = new URLSearchParams({
         From: fromNumber.startsWith('whatsapp:') ? fromNumber : `whatsapp:${fromNumber}`,
@@ -773,7 +801,7 @@ function calculateTotals(
   return { items, subtotal, shippingFee, total };
 }
 
-async function createApp() {
+export async function createApp(workerMode = false): Promise<ReturnType<typeof express>> {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '256kb' }));
@@ -782,11 +810,11 @@ async function createApp() {
     const { provider } = getWhatsAppConfig();
     const shopify = getShopifyConfig();
     res.json({
-      razorpayConfigured: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
-      cashfreeConfigured: Boolean(process.env.CASHFREE_APP_ID && process.env.CASHFREE_SECRET_KEY),
-      stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY),
+      razorpayConfigured: Boolean(envValue('RAZORPAY_KEY_ID') && envValue('RAZORPAY_KEY_SECRET')),
+      cashfreeConfigured: Boolean(envValue('CASHFREE_APP_ID') && envValue('CASHFREE_SECRET_KEY')),
+      stripeConfigured: Boolean(envValue('STRIPE_SECRET_KEY')),
       shopifyConfigured: shopify.configured,
-      adminWhatsappConfigured: Boolean(process.env.ADMIN_WHATSAPP_NUMBER),
+      adminWhatsappConfigured: Boolean(envValue('ADMIN_WHATSAPP_NUMBER')),
       whatsappProvider: provider,
     });
   });
@@ -940,10 +968,10 @@ async function createApp() {
       return;
     }
 
-    const rzpId = process.env.RAZORPAY_KEY_ID;
-    const rzpSecret = process.env.RAZORPAY_KEY_SECRET;
-    const cfId = process.env.CASHFREE_APP_ID;
-    const cfSecret = process.env.CASHFREE_SECRET_KEY;
+    const rzpId = envValue('RAZORPAY_KEY_ID');
+    const rzpSecret = envValue('RAZORPAY_KEY_SECRET');
+    const cfId = envValue('CASHFREE_APP_ID');
+    const cfSecret = envValue('CASHFREE_SECRET_KEY');
 
     if ((paymentMethod === 'card' || paymentMethod === 'online') && rzpId && rzpSecret) {
       try {
@@ -1162,9 +1190,9 @@ async function createApp() {
     const gatewayLabel =
       paymentMethod === 'cod'
         ? 'Cash on Delivery'
-        : process.env.RAZORPAY_KEY_ID
+        : envValue('RAZORPAY_KEY_ID')
           ? 'Razorpay India'
-          : process.env.CASHFREE_APP_ID
+          : envValue('CASHFREE_APP_ID')
             ? 'Cashfree India'
             : 'Indian Payment Gateway';
 
@@ -1202,8 +1230,8 @@ async function createApp() {
 
     // 2. Notify Admin on WhatsApp (stored privately, never returned to customer)
     const adminPhone =
-      process.env.ADMIN_WHATSAPP_NUMBER && E164_REGEX.test(process.env.ADMIN_WHATSAPP_NUMBER)
-        ? process.env.ADMIN_WHATSAPP_NUMBER
+      envValue('ADMIN_WHATSAPP_NUMBER') && E164_REGEX.test(envValue('ADMIN_WHATSAPP_NUMBER'))
+        ? envValue('ADMIN_WHATSAPP_NUMBER')
         : '';
 
     const adminAlertMsg = await dispatchWhatsAppMessage({
@@ -1378,7 +1406,7 @@ async function createApp() {
       typeof req.headers['x-shopify-hmac-sha256'] === 'string'
         ? req.headers['x-shopify-hmac-sha256']
         : '';
-    const secret = process.env.SHOPIFY_WEBHOOK_SECRET || process.env.SHOPIFY_ADMIN_ACCESS_TOKEN || '';
+    const secret = envValue('SHOPIFY_WEBHOOK_SECRET') || envValue('SHOPIFY_ADMIN_ACCESS_TOKEN') || '';
     if (secret) {
       if (!hmacHeader) {
         res.status(401).json({ error: 'Missing Shopify webhook signature.' });
@@ -1427,28 +1455,22 @@ async function createApp() {
     res.status(200).json({ ok: true });
   });
 
-  if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('/{*splat}', (_req: Request, res: Response) => {
-      res.sendFile(path.resolve(distDir, 'index.html'));
-    });
-  }
-
-  const port = Number(process.env.PORT || 3000);
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`Sora & Loom India server listening on http://0.0.0.0:${port}`);
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ ok: true, service: 'sora-loom-api', storage: orderDatabase ? 'cloudflare-d1' : 'local-file' });
   });
-}
 
-createApp().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+  if (!workerMode) {
+    if (process.env.NODE_ENV !== 'production') {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' });
+      app.use(vite.middlewares);
+    } else {
+      const distDir = path.resolve(process.cwd(), 'dist');
+      app.use(express.static(distDir));
+      app.get('/{*splat}', (_req: Request, res: Response) => {
+        res.sendFile(path.resolve(distDir, 'index.html'));
+      });
+    }
+  }
+  return app;
+}
