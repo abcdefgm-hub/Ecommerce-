@@ -3,11 +3,15 @@
   "name": "ecommerce",
   "main": "./worker.ts",
   "compatibility_date": "2026-12-18",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": [
+      "/api/*"
+    ]
   },
   "d1_databases": [
     {
@@ -20,5 +24,23 @@
     "NODE_ENV": "production",
     "ADMIN_EMAIL": "mohanmohanabcdefgm@gmail.com",
     "FIREBASE_PROJECT_ID": "gen-lang-client-0932395142"
-  }
+  },
+  "ratelimits": [
+    {
+      "name": "API_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    },
+    {
+      "name": "SENSITIVE_RATE_LIMITER",
+      "namespace_id": "1002",
+      "simple": {
+        "limit": 10,
+        "period": 60
+      }
+    }
+  ]
 }
