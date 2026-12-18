@@ -1097,10 +1097,8 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     order.shopify = await syncOrderToShopify(order);
 
     // 2. Notify Admin on WhatsApp (stored privately, never returned to customer)
-    const adminPhone =
-      envValue('ADMIN_WHATSAPP_NUMBER') && E164_REGEX.test(envValue('ADMIN_WHATSAPP_NUMBER'))
-        ? envValue('ADMIN_WHATSAPP_NUMBER')
-        : '';
+    const configuredAdminPhone = envValue('ADMIN_WHATSAPP_NUMBER') || '';
+    const adminPhone = E164_REGEX.test(configuredAdminPhone) ? configuredAdminPhone : '';
 
     const adminAlertMsg = await dispatchWhatsAppMessage({
       recipientPhone: adminPhone || 'ADMIN_WHATSAPP',
