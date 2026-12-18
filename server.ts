@@ -975,7 +975,16 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
       stripeConfigured: Boolean(envValue('STRIPE_SECRET_KEY')),
       shopifyConfigured: shopify.configured,
       adminWhatsappConfigured: Boolean(envValue('ADMIN_WHATSAPP_NUMBER')),
+      whatsappCustomerDestinationConfigured: Boolean(normalizeIndianPhone(envValue('ADMIN_WHATSAPP_NUMBER') || '')),
+      whatsappWebhookConfigured:
+        provider === 'meta_cloud'
+          ? Boolean(envValue('WHATSAPP_APP_SECRET') && envValue('WHATSAPP_VERIFY_TOKEN'))
+          : provider === 'twilio'
+            ? Boolean(envValue('TWILIO_AUTH_TOKEN'))
+            : false,
       whatsappProvider: provider,
+      onlinePaymentsEnabled: false,
+      cashOnDeliveryEnabled: true,
     });
   });
 
@@ -1463,7 +1472,7 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
   app.get('/api/health', async (_req: Request, res: Response) => {
     try {
       if (workerMode && !orderDatabase) throw new Error('D1 binding is missing');
-      if (orderDatabase) await orderDatabase.prepare('SELECT 1 AS ok').all();
+      if (orderDatabase) await orderDatabase.prepare('SELECT COUNT(*) AS order_count FROM orders').all();
       res.json({
         ok: true,
         service: 'sora-loom-api',
