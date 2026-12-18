@@ -45,6 +45,8 @@ const PAYMENT_OPTIONS: {
   title: string;
   subtitle: string;
 }[] = [
+  { id: 'card', title: 'Credit / Debit Card', subtitle: 'Visa · Mastercard · RuPay · Demo' },
+  { id: 'online', title: 'Online Payment', subtitle: 'UPI · NetBanking · Wallets · Demo' },
   { id: 'cod', title: 'Cash on Delivery', subtitle: 'Cash or UPI QR on delivery' },
 ];
 
@@ -64,12 +66,7 @@ export function CheckoutDrawer({
   const [step, setStep] = useState<'bag' | 'payment' | 'address' | 'placed'>('bag');
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
-  const [cardNetwork, setCardNetwork] = useState<'RuPay' | 'Visa' | 'Mastercard'>('RuPay');
-  const [cardNumber, setCardNumber] = useState('');
-  const [cardExpiry, setCardExpiry] = useState('');
-  const [cardCvc, setCardCvc] = useState('');
   const [onlineChannel, setOnlineChannel] = useState<OnlineChannel>('upi');
-  const [upiId, setUpiId] = useState('');
   const [selectedBank, setSelectedBank] = useState(INDIAN_BANKS[0]);
   const [selectedWallet, setSelectedWallet] = useState(ONLINE_WALLETS[0]);
 
@@ -108,26 +105,6 @@ export function CheckoutDrawer({
 
   const validatePaymentStep = (): boolean => {
     setError(null);
-    if (paymentMethod === 'card') {
-      const digits = cardNumber.replace(/\s+/g, '');
-      if (!/^\d{12,19}$/.test(digits)) {
-        setError('Enter a valid 12–19 digit RuPay, Visa, or Mastercard number.');
-        return false;
-      }
-      if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(cardExpiry.trim())) {
-        setError('Enter card expiry in MM/YY format.');
-        return false;
-      }
-      if (!/^\d{3,4}$/.test(cardCvc.trim())) {
-        setError('Enter a valid 3 or 4 digit CVV.');
-        return false;
-      }
-    } else if (paymentMethod === 'online' && onlineChannel === 'upi') {
-      if (!/^[\w.\-]{2,64}@[a-zA-Z]{2,32}$/.test(upiId.trim())) {
-        setError('Enter a valid UPI ID (e.g. priya@okicici or 9876543210@ybl).');
-        return false;
-      }
-    }
     return true;
   };
 
@@ -221,7 +198,6 @@ export function CheckoutDrawer({
         return;
       }
 
-      const cleanCard = cardNumber.replace(/\s+/g, '');
       const confirmResp = await fetch('/api/payments/confirm-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -229,20 +205,9 @@ export function CheckoutDrawer({
           paymentMethod,
           intentId: intentData.intentId,
           paymentDetail:
-            paymentMethod === 'card'
-              ? {
-                  network: cardNetwork,
-                  last4: cleanCard.slice(-4),
-                  expiry: cardExpiry.trim(),
-                }
-              : paymentMethod === 'online'
-                ? {
-                    onlineType: onlineChannel,
-                    upiId: upiId.trim(),
-                    bank: selectedBank,
-                    wallet: selectedWallet,
-                  }
-                : {},
+            paymentMethod === 'online'
+              ? { onlineChannel, bank: selectedBank, wallet: selectedWallet }
+              : {},
           address: {
             fullName: fullName.trim(),
             phone: cleanMobile,
@@ -385,7 +350,18 @@ export function CheckoutDrawer({
                 </p>
               </div>
 
-              {/* Customer WhatsApp Confirmation Step (Admin alerts are private to Admin Mode) */}
+              {placedOrder.paymentStatus === 'pending_demo' ? (
+                <div className="p-4 rounded-xl border border-amber-500/50 bg-[var(--surface)] space-y-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <ShieldCheck className="w-4 h-4 text-[var(--accent)]" />
+                    Demo order created — no payment collected
+                  </div>
+                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                    This order is for the client presentation only. Card / online payments are simulated, no money has been charged, and WhatsApp or Shopify fulfilment notifications are not sent for demo orders.
+                  </p>
+                  <span className="inline-flex w-fit text-[10px] font-semibold uppercase tracking-wide px-2 py-1 rounded-full border border-amber-500/60 text-amber-700 dark:text-amber-300">Payment gateway integration pending</span>
+                </div>
+              ) : (
               <div className="p-4 rounded-xl border border-[var(--accent)] bg-[var(--surface)] space-y-3">
                 <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--text-primary)]">
                   <span className="inline-flex items-center gap-1.5">
@@ -458,6 +434,7 @@ export function CheckoutDrawer({
                   </button>
                 )}
               </div>
+              )}
             </div>
           ) : bag.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center space-y-4 py-12">
@@ -567,128 +544,58 @@ export function CheckoutDrawer({
               )}
 
               {paymentMethod === 'card' && (
-                <div className="p-4 rounded-xl border border-[var(--border)] space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold">Card Network</span>
-                    <div className="flex gap-1.5">
-                      {(['RuPay', 'Visa', 'Mastercard'] as const).map((net) => (
-                        <button
-                          key={net}
-                          type="button"
-                          onClick={() => setCardNetwork(net)}
-                          className={`px-2.5 py-1 rounded-md border text-[11px] font-medium cursor-pointer ${
-                            cardNetwork === net
-                              ? 'border-[var(--accent)] bg-[var(--surface)] text-[var(--text-primary)]'
-                              : 'border-[var(--border)] text-[var(--text-secondary)]'
-                          }`}
-                        >
-                          {net}
-                        </button>
-                      ))}
+                <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold">Card payment preview</p>
+                    <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-1 rounded-full border border-[var(--accent)] text-[var(--accent)]">Demo</span>
+                  </div>
+                  <div className="rounded-xl p-4 bg-[var(--surface-card)] border border-[var(--border)] space-y-4">
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span>SORA &amp; LOOM</span>
+                      <CreditCard className="w-5 h-5" />
+                    </div>
+                    <div className="text-lg tracking-[0.22em] font-tabular">••••  ••••  ••••  ••••</div>
+                    <div className="flex items-center justify-between text-[10px] text-[var(--text-secondary)]">
+                      <span>Cardholder name</span><span>MM/YY</span>
                     </div>
                   </div>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={cardNumber}
-                    onChange={(e) => setCardNumber(e.target.value.slice(0, 19))}
-                    placeholder="Card Number (e.g. 4242 4242 4242 4242)"
-                    className="w-full h-11 px-3.5 text-sm font-tabular rounded-lg border border-[var(--border)] bg-[var(--surface-card)] focus:outline-none focus:border-[var(--accent)]"
-                  />
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <input
-                      type="text"
-                      value={cardExpiry}
-                      onChange={(e) => setCardExpiry(e.target.value.slice(0, 5))}
-                      placeholder="MM/YY"
-                      className="w-full h-11 px-3.5 text-sm font-tabular rounded-lg border border-[var(--border)] bg-[var(--surface-card)] focus:outline-none focus:border-[var(--accent)]"
-                    />
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      value={cardCvc}
-                      onChange={(e) =>
-                        setCardCvc(e.target.value.replace(/[^\d]/g, '').slice(0, 4))
-                      }
-                      placeholder="CVV"
-                      className="w-full h-11 px-3.5 text-sm font-tabular rounded-lg border border-[var(--border)] bg-[var(--surface-card)] focus:outline-none focus:border-[var(--accent)]"
-                    />
+                  <div className="flex flex-wrap gap-2 text-[11px] font-semibold text-[var(--text-secondary)]">
+                    <span className="px-2.5 py-1 rounded border border-[var(--border)]">VISA</span>
+                    <span className="px-2.5 py-1 rounded border border-[var(--border)]">MASTERCARD</span>
+                    <span className="px-2.5 py-1 rounded border border-[var(--border)]">RuPay</span>
                   </div>
+                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                    Demo checkout only. No card number, expiry date or CVV is requested or stored. A real secure payment gateway will be connected before launch.
+                  </p>
                 </div>
               )}
 
               {paymentMethod === 'online' && (
-                <div className="p-4 rounded-xl border border-[var(--border)] space-y-3">
-                  <div className="flex gap-1 p-1 rounded-lg bg-[var(--surface)] border border-[var(--border)]">
-                    {(
-                      [
-                        { id: 'upi', label: 'UPI (GPay / PhonePe)' },
-                        { id: 'netbanking', label: 'NetBanking' },
-                        { id: 'wallet', label: 'Wallets' },
-                      ] as const
-                    ).map((ch) => (
+                <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold">Online payment preview</p>
+                    <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-1 rounded-full border border-[var(--accent)] text-[var(--accent)]">Demo</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {([
+                      { id: 'upi', label: 'UPI', detail: 'GPay · PhonePe' },
+                      { id: 'netbanking', label: 'NetBanking', detail: 'Indian banks' },
+                      { id: 'wallet', label: 'Wallets', detail: 'Paytm · Amazon' },
+                    ] as const).map((ch) => (
                       <button
                         key={ch.id}
                         type="button"
-                        onClick={() => {
-                          setOnlineChannel(ch.id);
-                          setError(null);
-                        }}
-                        className={`flex-1 h-8 px-2 text-[11px] font-medium rounded-md cursor-pointer whitespace-nowrap ${
-                          onlineChannel === ch.id
-                            ? 'bg-[var(--surface-card)] text-[var(--text-primary)] shadow-xs'
-                            : 'text-[var(--text-secondary)]'
-                        }`}
+                        onClick={() => { setOnlineChannel(ch.id); setError(null); }}
+                        className={`rounded-lg border p-2.5 text-left cursor-pointer ${onlineChannel === ch.id ? 'border-[var(--accent)] bg-[var(--surface-card)]' : 'border-[var(--border)]'}`}
                       >
-                        {ch.label}
+                        <span className="block text-xs font-semibold">{ch.label}</span>
+                        <span className="block text-[10px] text-[var(--text-secondary)] mt-1">{ch.detail}</span>
                       </button>
                     ))}
                   </div>
-
-                  {onlineChannel === 'upi' && (
-                    <div className="space-y-1.5">
-                      <input
-                        type="text"
-                        value={upiId}
-                        onChange={(e) => setUpiId(e.target.value)}
-                        placeholder="Enter UPI ID (e.g. priya@okicici or 9876543210@ybl)"
-                        className="w-full h-11 px-3.5 text-sm font-tabular rounded-lg border border-[var(--border)] bg-[var(--surface-card)] focus:outline-none focus:border-[var(--accent)]"
-                      />
-                      <p className="text-[11px] text-[var(--text-secondary)]">
-                        Supports BHIM UPI, Google Pay, PhonePe, and Paytm via Razorpay / Cashfree.
-                      </p>
-                    </div>
-                  )}
-
-                  {onlineChannel === 'netbanking' && (
-                    <select
-                      aria-label="Select Indian Bank"
-                      value={selectedBank}
-                      onChange={(e) => setSelectedBank(e.target.value)}
-                      className="w-full h-11 px-3 text-sm rounded-lg border border-[var(--border)] bg-[var(--surface-card)] focus:outline-none focus:border-[var(--accent)]"
-                    >
-                      {INDIAN_BANKS.map((bank) => (
-                        <option key={bank} value={bank}>
-                          {bank}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  {onlineChannel === 'wallet' && (
-                    <select
-                      aria-label="Select Indian Digital Wallet"
-                      value={selectedWallet}
-                      onChange={(e) => setSelectedWallet(e.target.value)}
-                      className="w-full h-11 px-3 text-sm rounded-lg border border-[var(--border)] bg-[var(--surface-card)] focus:outline-none focus:border-[var(--accent)]"
-                    >
-                      {ONLINE_WALLETS.map((w) => (
-                        <option key={w} value={w}>
-                          {w}
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                    This is a visual demo only. No UPI ID, bank login, wallet credentials or payment details are collected. Gateway integration is pending.
+                  </p>
                 </div>
               )}
 
@@ -895,10 +802,10 @@ export function CheckoutDrawer({
                 <Lock className="w-4 h-4" />
                 <span>
                   {submitting
-                    ? 'Processing Order...'
+                    ? 'Creating Demo Order...'
                     : paymentMethod === 'cod'
                       ? `Place COD Order — ${formatINR(total)}`
-                      : `Pay ${formatINR(total)} & Place Order`}
+                      : `Create Demo Order — ${formatINR(total)}`}
                 </span>
               </button>
             )}
