@@ -952,103 +952,20 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
       res.status(400).json({ error: 'Select COD, Card, or Online payment.' });
       return;
     }
-
-    // Do not create gateway orders until the matching payment-verification and
-    // capture flow is implemented. COD remains available.
     if (paymentMethod !== 'cod') {
       res.status(503).json({
         error: 'Online payments are temporarily unavailable. Please choose Cash on Delivery.',
       });
       return;
     }
-
     const totals = calculateTotals(req.body?.items);
     if (!totals) {
       res.status(400).json({ error: 'Your bag is empty or contains invalid items.' });
       return;
     }
-
-    const rzpId = envValue('RAZORPAY_KEY_ID');
-    const rzpSecret = envValue('RAZORPAY_KEY_SECRET');
-    const cfId = envValue('CASHFREE_APP_ID');
-    const cfSecret = envValue('CASHFREE_SECRET_KEY');
-
-    if ((paymentMethod === 'card' || paymentMethod === 'online') && rzpId && rzpSecret) {
-      try {
-        const rzpResp = await fetch('https://api.razorpay.com/v1/orders', {
-          method: 'POST',
-          headers: {
-            Authorization: `Basic ${Buffer.from(`${rzpId}:${rzpSecret}`).toString('base64')}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            amount: totals.total * 100,
-            currency: 'INR',
-            receipt: `rcpt_${crypto.randomBytes(4).toString('hex')}`,
-          }),
-        });
-        const rzpData = (await rzpResp.json()) as { id?: string };
-        if (rzpResp.ok && rzpData.id) {
-          res.json({
-            intentId: rzpData.id,
-            gateway: 'Razorpay India Gateway',
-            amount: totals.total,
-            subtotal: totals.subtotal,
-            shippingFee: totals.shippingFee,
-            currency: 'INR',
-          });
-          return;
-        }
-      } catch {
-        // Fallback cleanly
-      }
-    }
-
-    if ((paymentMethod === 'card' || paymentMethod === 'online') && cfId && cfSecret) {
-      try {
-        const orderId = `cf_${crypto.randomBytes(6).toString('hex')}`;
-        const cfResp = await fetch('https://api.cashfree.com/pg/orders', {
-          method: 'POST',
-          headers: {
-            'x-client-id': cfId,
-            'x-client-secret': cfSecret,
-            'x-api-version': '2023-08-01',
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            order_id: orderId,
-            order_amount: totals.total,
-            order_currency: 'INR',
-          }),
-        });
-        const cfData = (await cfResp.json()) as { cf_order_id?: string };
-        if (cfResp.ok && cfData.cf_order_id) {
-          res.json({
-            intentId: String(cfData.cf_order_id),
-            gateway: 'Cashfree India Gateway',
-            amount: totals.total,
-            subtotal: totals.subtotal,
-            shippingFee: totals.shippingFee,
-            currency: 'INR',
-          });
-          return;
-        }
-      } catch {
-        // Fallback cleanly
-      }
-    }
-
-    const intentId = `pay_in_${crypto.randomBytes(7).toString('hex')}`;
-    const gatewayLabel =
-      paymentMethod === 'cod'
-        ? 'Cash on Delivery (India)'
-        : paymentMethod === 'card'
-          ? 'Razorpay Card Gateway (RuPay / Visa / Mastercard)'
-          : 'Razorpay Online (UPI / NetBanking / Wallet)';
-
     res.json({
-      intentId,
-      gateway: gatewayLabel,
+      intentId: `COD-${crypto.randomBytes(6).toString('hex').toUpperCase()}`,
+      gateway: 'Cash on Delivery (India)',
       amount: totals.total,
       subtotal: totals.subtotal,
       shippingFee: totals.shippingFee,
@@ -1116,43 +1033,7 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
       return;
     }
 
-    const paymentDetail =
-      req.body?.paymentDetail && typeof req.body.paymentDetail === 'object'
-        ? (req.body.paymentDetail as Record<string, unknown>)
-        : {};
-
-    let paymentChannelLabel = 'Cash on Delivery (COD)';
-    if (paymentMethod === 'card') {
-      const last4 = typeof paymentDetail.last4 === 'string' ? paymentDetail.last4.trim() : '';
-      const expiry = typeof paymentDetail.expiry === 'string' ? paymentDetail.expiry.trim() : '';
-      const network =
-        typeof paymentDetail.network === 'string' ? paymentDetail.network.trim() : 'Card';
-      if (!/^\d{4}$/.test(last4) || !/^(0[1-9]|1[0-2])\/\d{2}$/.test(expiry)) {
-        res.status(400).json({ error: 'Enter valid debit/credit card digits and MM/YY expiry.' });
-        return;
-      }
-      paymentChannelLabel = `${network} ending ${last4}`;
-    } else if (paymentMethod === 'online') {
-      const onlineType =
-        typeof paymentDetail.onlineType === 'string' ? paymentDetail.onlineType : 'upi';
-      if (onlineType === 'upi') {
-        const upiId = typeof paymentDetail.upiId === 'string' ? paymentDetail.upiId.trim() : '';
-        if (!UPI_REGEX.test(upiId)) {
-          res.status(400).json({
-            error: 'Enter a valid UPI ID (e.g. priya@okicici or 9876543210@ybl).',
-          });
-          return;
-        }
-        paymentChannelLabel = `UPI (${upiId})`;
-      } else if (onlineType === 'netbanking') {
-        const bank = typeof paymentDetail.bank === 'string' ? paymentDetail.bank.trim() : 'HDFC Bank';
-        paymentChannelLabel = `NetBanking (${bank})`;
-      } else {
-        const wallet =
-          typeof paymentDetail.wallet === 'string' ? paymentDetail.wallet.trim() : 'PhonePe / Paytm';
-        paymentChannelLabel = `Online Wallet (${wallet})`;
-      }
-    }
+    const paymentChannelLabel = 'Cash on Delivery (COD)';
 
     const totals = calculateTotals(req.body?.items);
     if (!totals) {
@@ -1183,23 +1064,10 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
 
     const orderId = `SL-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const trackingNumber = `BD-${crypto.randomInt(10000000, 99999999)}`;
-    const intentId =
-      typeof req.body?.intentId === 'string' ? req.body.intentId.trim().slice(0, 80) : '';
     const nowIso = new Date().toISOString();
 
-    const gatewayLabel =
-      paymentMethod === 'cod'
-        ? 'Cash on Delivery'
-        : envValue('RAZORPAY_KEY_ID')
-          ? 'Razorpay India'
-          : envValue('CASHFREE_APP_ID')
-            ? 'Cashfree India'
-            : 'Indian Payment Gateway';
-
-    const paymentReference =
-      paymentMethod === 'cod'
-        ? `COD-${orderId}`
-        : intentId || `RZP-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+    const gatewayLabel = 'Cash on Delivery';
+    const paymentReference = `COD-${orderId}`;
 
     const order: OrderRecord = {
       orderId,
@@ -1211,7 +1079,7 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
       paymentMethod,
       paymentChannelLabel,
       paymentGateway: gatewayLabel,
-      paymentStatus: paymentMethod === 'cod' ? 'pending_cod' : 'paid',
+      paymentStatus: 'pending_cod',
       paymentReference,
       subtotal: totals.subtotal,
       shippingFee: totals.shippingFee,
