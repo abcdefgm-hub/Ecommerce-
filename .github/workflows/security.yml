@@ -43,3 +43,47 @@ jobs:
 
       - name: Audit all locked dependencies
         run: bun audit --audit-level=low
+
+  propose-dependency-fixes:
+    name: Prepare a reviewed dependency security update
+    needs: dependency-audit
+    if: failure() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Apply compatible security updates to the lockfile
+        run: bun audit fix
+
+      - name: Verify build and remaining advisories
+        run: |
+          bun run lint
+          bun run build
+          bun audit --audit-level=low
+
+      - name: Open dependency security pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: security/dependency-audit-fixes
+          delete-branch: true
+          commit-message: "security: update vulnerable dependencies"
+          title: "security: update vulnerable dependencies"
+          body: |
+            This automated pull request applies Bun's compatible security fixes
+            for advisories found in the committed bun.lock.
+
+            The workflow runs type-check, production build, dependency audit,
+            CodeQL, and full-history secret scanning before merge.
+          add-paths: |
+            bun.lock
+            package.json
