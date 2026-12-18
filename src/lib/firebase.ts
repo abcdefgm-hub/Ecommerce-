@@ -116,7 +116,7 @@ export async function syncOrderToFirestore(order: {
   phoneE164: string;
   shippingAddress: string;
   paymentMethod: 'cod' | 'card' | 'online';
-  paymentStatus: 'paid' | 'pending_cod';
+  paymentStatus: 'paid' | 'pending_cod' | 'pending_demo';
   paymentReference: string;
   subtotal: number;
   total: number;
