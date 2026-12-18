@@ -1323,60 +1323,6 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     });
   });
 
-  app.post('/api/orders/:orderId/confirm-whatsapp', sensitiveRateLimit, async (req: Request, res: Response) => {
-    const orderId = String(req.params.orderId ?? '').trim().toUpperCase();
-    if (!ORDER_ID_REGEX.test(orderId)) {
-      res.status(400).json({ error: 'Invalid order ID format.' });
-      return;
-    }
-
-    const store = await readStore();
-    const idx = store.orders.findIndex((o) => o.orderId === orderId);
-    if (idx < 0) {
-      res.status(404).json({ error: 'Order not found.' });
-      return;
-    }
-
-    const order = store.orders[idx];
-    if (!verifyOrderAuthorization(order, req)) {
-      res.status(403).json({ error: 'Order verification failed. Check your mobile number.' });
-      return;
-    }
-
-    if (order.whatsappConfirmed) {
-      const trackingToken = signOrderTrackingToken(order.orderId, order.phoneE164);
-      res.json({
-        order: sanitizeOrderForCustomer(order, trackingToken),
-        trackingToken,
-      });
-      return;
-    }
-
-    const nowIso = new Date().toISOString();
-    order.whatsappConfirmed = true;
-    order.whatsappConfirmedAt = nowIso;
-    order.status = 'confirmed';
-    order.updatedAt = nowIso;
-
-    const confirmedMsg = await dispatchWhatsAppMessage({
-      recipientPhone: order.phoneE164,
-      audience: 'customer',
-      body: formatStageWhatsAppMessage(order, 'confirmed'),
-      eventType: 'order_confirmed',
-    });
-    order.whatsappMessages.push(confirmedMsg);
-    order.shopify = await updateShopifyOrderState(order);
-
-    store.orders[idx] = order;
-    await writeStore(store);
-
-    const trackingToken = signOrderTrackingToken(order.orderId, order.phoneE164);
-    res.json({
-      order: sanitizeOrderForCustomer(order, trackingToken),
-      trackingToken,
-    });
-  });
-
   // Meta webhook handshake. The verify token is independent of the outbound API token.
   app.get('/api/whatsapp/webhook', sensitiveRateLimit, (req: Request, res: Response) => {
     const verifyToken = envValue('WHATSAPP_VERIFY_TOKEN') || '';
