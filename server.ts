@@ -367,7 +367,7 @@ async function writeStore(data: StoreData): Promise<void> {
 
 function signOrderTrackingToken(orderId: string, phoneE164: string): string {
   return crypto
-    .createHmac('sha256', SIGNING_SECRET)
+    .createHmac('sha256', envValue('SESSION_SECRET') || 'local-development-secret-change-me')
     .update(`${orderId}:${phoneE164}`)
     .digest('base64url');
 }
