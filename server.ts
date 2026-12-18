@@ -77,7 +77,7 @@ interface OrderRecord {
   paymentMethod: PaymentMethod;
   paymentChannelLabel: string;
   paymentGateway: string;
-  paymentStatus: 'paid' | 'pending_cod';
+  paymentStatus: 'paid' | 'pending_cod' | 'pending_demo';
   paymentReference: string;
   subtotal: number;
   shippingFee: number;
@@ -1121,9 +1121,10 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
       res.status(400).json({ error: 'Select COD, Card, or Online payment.' });
       return;
     }
-    if (paymentMethod !== 'cod') {
+    const demoPaymentsEnabled = envValue('PAYMENTS_DEMO_MODE') === 'true';
+    if (paymentMethod !== 'cod' && !demoPaymentsEnabled) {
       res.status(503).json({
-        error: 'Online payments are temporarily unavailable. Please choose Cash on Delivery.',
+        error: 'Online payments are not configured yet. Please choose Cash on Delivery.',
       });
       return;
     }
@@ -1133,8 +1134,10 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
       return;
     }
     res.json({
-      intentId: `COD-${crypto.randomBytes(6).toString('hex').toUpperCase()}`,
-      gateway: 'Cash on Delivery (India)',
+      intentId: paymentMethod === 'cod'
+        ? `COD-${crypto.randomBytes(6).toString('hex').toUpperCase()}`
+        : `DEMO-${crypto.randomBytes(12).toString('hex').toUpperCase()}`,
+      gateway: paymentMethod === 'cod' ? 'Cash on Delivery (India)' : 'Demo mode — no gateway connected',
       amount: totals.total,
       subtotal: totals.subtotal,
       shippingFee: totals.shippingFee,
@@ -1149,12 +1152,24 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
       return;
     }
 
-    // Fail closed: gateway intents are not payment proof. This endpoint does not
-    // yet verify Razorpay/Cashfree signatures or authenticated provider webhooks.
-    if (paymentMethod !== 'cod') {
+    // Demo card/online orders are explicitly unpaid. They never accept or store card
+    // credentials and are enabled only by the server-side demo-mode switch.
+    const isDemoPayment = paymentMethod !== 'cod';
+    if (isDemoPayment && (
+      envValue('PAYMENTS_DEMO_MODE') !== 'true' ||
+      typeof req.body?.intentId !== 'string' ||
+      !/^DEMO-[A-F0-9]{24}$/.test(req.body.intentId)
+    )) {
       res.status(503).json({
-        error: 'Online payments are temporarily unavailable. Please choose Cash on Delivery.',
+        error: 'Demo checkout is disabled or its demo intent is invalid. Please choose Cash on Delivery.',
       });
+      return;
+    }
+    if (!isDemoPayment && (
+      typeof req.body?.intentId !== 'string' ||
+      !/^COD-[A-F0-9]{12}$/.test(req.body.intentId)
+    )) {
+      res.status(400).json({ error: 'Invalid COD checkout reference. Please retry checkout.' });
       return;
     }
 
@@ -1202,7 +1217,17 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
       return;
     }
 
-    const paymentChannelLabel = 'Cash on Delivery (COD)';
+    const requestedOnlineChannel = req.body?.paymentDetail?.onlineChannel;
+    const onlineChannelLabel = requestedOnlineChannel === 'netbanking'
+      ? 'NetBanking'
+      : requestedOnlineChannel === 'wallet'
+        ? 'Digital Wallet'
+        : 'UPI';
+    const paymentChannelLabel = isDemoPayment
+      ? paymentMethod === 'card'
+        ? 'Card · Demo (not charged)'
+        : `${onlineChannelLabel} · Demo (not charged)`
+      : 'Cash on Delivery (COD)';
 
     const totals = calculateTotals(req.body?.items);
     if (!totals) {
@@ -1235,8 +1260,8 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     const trackingNumber = `BD-${crypto.randomInt(10000000, 99999999)}`;
     const nowIso = new Date().toISOString();
 
-    const gatewayLabel = 'Cash on Delivery';
-    const paymentReference = `COD-${orderId}`;
+    const gatewayLabel = isDemoPayment ? 'Demo mode (gateway pending)' : 'Cash on Delivery';
+    const paymentReference = isDemoPayment ? `DEMO-${orderId}` : `COD-${orderId}`;
 
     const order: OrderRecord = {
       orderId,
@@ -1248,7 +1273,7 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
       paymentMethod,
       paymentChannelLabel,
       paymentGateway: gatewayLabel,
-      paymentStatus: 'pending_cod',
+      paymentStatus: isDemoPayment ? 'pending_demo' : 'pending_cod',
       paymentReference,
       subtotal: totals.subtotal,
       shippingFee: totals.shippingFee,
@@ -1262,29 +1287,31 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
       updatedAt: nowIso,
     };
 
-    // 1. Sync order to Shopify Admin so admin is notified and can manage store in Shopify
-    order.shopify = await syncOrderToShopify(order);
-
-    // 2. Notify Admin on WhatsApp (stored privately, never returned to customer)
-    const configuredAdminPhone = envValue('ADMIN_WHATSAPP_NUMBER') || '';
-    const adminPhone = E164_REGEX.test(configuredAdminPhone) ? configuredAdminPhone : '';
-
-    const adminAlertMsg = await dispatchWhatsAppMessage({
-      recipientPhone: adminPhone || 'ADMIN_WHATSAPP',
-      audience: 'admin',
-      body: formatAdminOrderMessage(order),
-      eventType: 'admin_alert',
-    });
-
-    // 3. Send WhatsApp confirmation prompt to Customer
-    const customerPromptMsg = await dispatchWhatsAppMessage({
-      recipientPhone: order.phoneE164,
-      audience: 'customer',
-      body: formatCustomerAwaitingConfirmMessage(order),
-      eventType: 'awaiting_confirmation',
-    });
-
-    order.whatsappMessages.push(adminAlertMsg, customerPromptMsg);
+    if (isDemoPayment) {
+      order.shopify = {
+        status: 'queued_preview',
+        lastSyncedAt: nowIso,
+        note: 'Demo payment order — not sent to Shopify or fulfilment.',
+      };
+    } else {
+      // Only real COD orders are synced or sent to live WhatsApp integrations.
+      order.shopify = await syncOrderToShopify(order);
+      const configuredAdminPhone = envValue('ADMIN_WHATSAPP_NUMBER') || '';
+      const adminPhone = E164_REGEX.test(configuredAdminPhone) ? configuredAdminPhone : '';
+      const adminAlertMsg = await dispatchWhatsAppMessage({
+        recipientPhone: adminPhone || 'ADMIN_WHATSAPP',
+        audience: 'admin',
+        body: formatAdminOrderMessage(order),
+        eventType: 'admin_alert',
+      });
+      const customerPromptMsg = await dispatchWhatsAppMessage({
+        recipientPhone: order.phoneE164,
+        audience: 'customer',
+        body: formatCustomerAwaitingConfirmMessage(order),
+        eventType: 'awaiting_confirmation',
+      });
+      order.whatsappMessages.push(adminAlertMsg, customerPromptMsg);
+    }
 
     const store = await readStore();
     store.orders.unshift(order);
