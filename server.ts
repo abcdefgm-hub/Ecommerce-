@@ -185,9 +185,18 @@ interface D1DatabaseLike {
   prepare(sql: string): D1PreparedStatementLike;
   batch<T = unknown>(statements: D1PreparedStatementLike[]): Promise<T[]>;
 }
+interface RateLimitBindingLike {
+  limit(input: { key: string }): Promise<{ success: boolean }>;
+}
+let apiRateLimitBinding: RateLimitBindingLike | null = null;
+let sensitiveRateLimitBinding: RateLimitBindingLike | null = null;
 let orderDatabase: D1DatabaseLike | null = null;
 const runtimeEnvironment: Record<string, string> = {};
 export function configureOrderDatabase(database: D1DatabaseLike): void { orderDatabase = database; }
+export function configureRateLimitBindings(values: Record<string, unknown>): void {
+  apiRateLimitBinding = (values.API_RATE_LIMITER as RateLimitBindingLike | undefined) ?? null;
+  sensitiveRateLimitBinding = (values.SENSITIVE_RATE_LIMITER as RateLimitBindingLike | undefined) ?? null;
+}
 export function configureRuntimeEnvironment(values: Record<string, unknown>): void {
   for (const [key, value] of Object.entries(values)) if (typeof value === 'string') runtimeEnvironment[key] = value;
 }
@@ -804,6 +813,60 @@ function calculateTotals(
 export async function createApp(workerMode = false): Promise<ReturnType<typeof express>> {
   const app = express();
   app.set('trust proxy', 1);
+
+  // Cloudflare Rate Limiting bindings provide shared edge enforcement across Worker isolates.
+  // A bounded in-process fallback is used only for local development.
+  const fallbackBuckets = new Map<string, { count: number; resetAt: number }>();
+  const makeRateLimiter = (
+    binding: RateLimitBindingLike | null,
+    scope: string,
+    localLimit: number
+  ) => async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const clientIp = req.get('cf-connecting-ip') || req.ip || 'unknown';
+    const key = `${scope}:${clientIp}`;
+    if (binding) {
+      try {
+        const result = await binding.limit({ key });
+        if (!result.success) {
+          res.set('Retry-After', '60').status(429).json({ error: 'Too many requests. Please try again shortly.' });
+          return;
+        }
+        next();
+        return;
+      } catch {
+        if (workerMode) {
+          res.status(503).json({ error: 'Request protection is temporarily unavailable.' });
+          return;
+        }
+      }
+    } else if (workerMode) {
+      res.status(503).json({ error: 'Request protection is not configured.' });
+      return;
+    }
+
+    const now = Date.now();
+    let bucket = fallbackBuckets.get(key);
+    if (!bucket || bucket.resetAt <= now) {
+      bucket = { count: 0, resetAt: now + 60_000 };
+      fallbackBuckets.set(key, bucket);
+    }
+    bucket.count += 1;
+    if (bucket.count > localLimit) {
+      res.set('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))))
+        .status(429).json({ error: 'Too many requests. Please try again shortly.' });
+      return;
+    }
+    if (fallbackBuckets.size > 10_000) {
+      for (const [bucketKey, value] of fallbackBuckets) {
+        if (value.resetAt <= now) fallbackBuckets.delete(bucketKey);
+      }
+    }
+    next();
+  };
+
+  const apiRateLimit = makeRateLimiter(apiRateLimitBinding, 'api', 120);
+  const sensitiveRateLimit = makeRateLimiter(sensitiveRateLimitBinding, 'sensitive', 10);
+  app.use('/api', apiRateLimit);
   app.use(express.json({ limit: '256kb' }));
 
   app.get('/api/config/integrations', (_req: Request, res: Response) => {
@@ -820,7 +883,7 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
   });
 
   // Verifies Google ID token and returns whether the signed-in Gmail is the store admin
-  app.get('/api/admin/session', async (req: Request, res: Response) => {
+  app.get('/api/admin/session', sensitiveRateLimit, async (req: Request, res: Response) => {
     const header = req.headers.authorization;
     if (!header || !header.startsWith('Bearer ')) {
       res.json({ isAdmin: false });
@@ -832,13 +895,13 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
   });
 
   // Admin-only full order list (includes Admin WhatsApp dispatch logs + Shopify sync)
-  app.get('/api/admin/orders', requireAdmin, async (_req: AdminRequest, res: Response) => {
+  app.get('/api/admin/orders', sensitiveRateLimit, requireAdmin, async (_req: AdminRequest, res: Response) => {
     const store = await readStore();
     res.json({ orders: store.orders });
   });
 
   // Admin-only source zip download (excludes secrets, .env, .data, node_modules, dist)
-  app.get('/api/admin/download-zip', requireAdmin, async (_req: AdminRequest, res: Response) => {
+  app.get('/api/admin/download-zip', sensitiveRateLimit, requireAdmin, async (_req: AdminRequest, res: Response) => {
     const zipPath = path.resolve(process.cwd(), 'sora-and-loom-india.zip');
     try {
       await fs.access(zipPath);
@@ -848,7 +911,7 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     }
   });
 
-  app.post('/api/admin/orders/:orderId/advance', requireAdmin, async (req: AdminRequest, res: Response) => {
+  app.post('/api/admin/orders/:orderId/advance', sensitiveRateLimit, requireAdmin, async (req: AdminRequest, res: Response) => {
     const orderId = String(req.params.orderId ?? '').trim().toUpperCase();
     if (!ORDER_ID_REGEX.test(orderId)) {
       res.status(400).json({ error: 'Invalid order ID format.' });
@@ -895,7 +958,7 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     res.json({ order });
   });
 
-  app.post('/api/admin/orders/:orderId/shopify-sync', requireAdmin, async (req: AdminRequest, res: Response) => {
+  app.post('/api/admin/orders/:orderId/shopify-sync', sensitiveRateLimit, requireAdmin, async (req: AdminRequest, res: Response) => {
     const orderId = String(req.params.orderId ?? '').trim().toUpperCase();
     if (!ORDER_ID_REGEX.test(orderId)) {
       res.status(400).json({ error: 'Invalid order ID format.' });
@@ -946,7 +1009,7 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     });
   });
 
-  app.post('/api/payments/create-intent', async (req: Request, res: Response) => {
+  app.post('/api/payments/create-intent', sensitiveRateLimit, async (req: Request, res: Response) => {
     const paymentMethod = req.body?.paymentMethod as PaymentMethod;
     if (!['cod', 'card', 'online'].includes(paymentMethod)) {
       res.status(400).json({ error: 'Select COD, Card, or Online payment.' });
@@ -973,7 +1036,7 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     });
   });
 
-  app.post('/api/payments/confirm-order', async (req: Request, res: Response) => {
+  app.post('/api/payments/confirm-order', sensitiveRateLimit, async (req: Request, res: Response) => {
     const paymentMethod = req.body?.paymentMethod as PaymentMethod;
     if (!['cod', 'card', 'online'].includes(paymentMethod)) {
       res.status(400).json({ error: 'Select COD, Card, or Online payment.' });
@@ -1130,7 +1193,7 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     });
   });
 
-  app.get('/api/orders/track', async (req: Request, res: Response) => {
+  app.get('/api/orders/track', sensitiveRateLimit, async (req: Request, res: Response) => {
     const orderId =
       typeof req.query.orderId === 'string' ? req.query.orderId.trim().toUpperCase() : '';
     const rawPhone = typeof req.query.phone === 'string' ? req.query.phone.trim() : '';
@@ -1163,7 +1226,7 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     });
   });
 
-  app.post('/api/orders/:orderId/confirm-whatsapp', async (req: Request, res: Response) => {
+  app.post('/api/orders/:orderId/confirm-whatsapp', sensitiveRateLimit, async (req: Request, res: Response) => {
     const orderId = String(req.params.orderId ?? '').trim().toUpperCase();
     if (!ORDER_ID_REGEX.test(orderId)) {
       res.status(400).json({ error: 'Invalid order ID format.' });
