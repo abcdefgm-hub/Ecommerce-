@@ -61,6 +61,10 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
 
+      - name: Pin patched transitive IP parser dependency
+        run: |
+          node -e "const fs=require('node:fs'); const p=JSON.parse(fs.readFileSync('package.json','utf8')); p.overrides={...(p.overrides||{}), 'ip-address':'^10.7.4'}; fs.writeFileSync('package.json', JSON.stringify(p,null,2)+'\\n')"
+
       - name: Apply compatible security updates to the lockfile
         run: bun audit fix
 
