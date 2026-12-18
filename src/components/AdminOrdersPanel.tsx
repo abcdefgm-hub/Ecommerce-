@@ -207,7 +207,7 @@ export function AdminOrdersPanel({
                       {ord.customerName} · {ord.phoneE164}
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] mt-2 pt-2 border-t border-[var(--border)]">
-                      <span className="uppercase">{ord.paymentMethod}</span>
+                      <span className="uppercase">{ord.paymentMethod}{ord.paymentStatus === 'pending_demo' ? ' · DEMO / UNPAID' : ''}</span>
                       <span>{ord.status.replace(/_/g, ' ')}</span>
                     </div>
                   </button>
@@ -223,6 +223,9 @@ export function AdminOrdersPanel({
                     <div className="text-xs font-tabular text-[var(--text-secondary)]">
                       {activeOrder.orderId} · {activeOrder.trackingNumber} ·{' '}
                       {activeOrder.paymentChannelLabel}
+                      {activeOrder.paymentStatus === 'pending_demo' && (
+                        <span className="ml-2 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">No payment collected</span>
+                      )}
                     </div>
                     <h3 className="font-editorial text-2xl font-semibold mt-1">
                       {activeOrder.customerName} ({activeOrder.phoneE164})
