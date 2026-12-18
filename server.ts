@@ -815,68 +815,64 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
   const app = express();
   app.set('trust proxy', 1);
 
-  // Cloudflare Rate Limiting bindings provide shared edge enforcement across Worker isolates.
-  // A bounded in-process fallback is used only for local development.
-  const fallbackBuckets = new Map<string, { count: number; resetAt: number }>();
-  const makeRateLimiter = (
+  // Use express-rate-limit with a custom store so CodeQL recognizes the middleware
+  // and Cloudflare's native binding enforces the actual limit without Worker timers.
+  const makeRateLimitStore = (
     binding: RateLimitBindingLike | null,
     scope: string,
-    localLimit: number
-  ) => async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    const clientIp = req.get('cf-connecting-ip') || req.ip || 'unknown';
-    const key = `${scope}:${clientIp}`;
-    if (binding) {
-      try {
-        const result = await binding.limit({ key });
-        if (!result.success) {
-          res.set('Retry-After', '60').status(429).json({ error: 'Too many requests. Please try again shortly.' });
-          return;
+    limit: number
+  ) => {
+    const localBuckets = new Map<string, { count: number; resetAt: number }>();
+    return {
+      init: () => undefined,
+      async increment(key: string): Promise<{ totalHits: number; resetTime: Date }> {
+        const now = Date.now();
+        const resetAt = Math.floor(now / 60_000) * 60_000 + 60_000;
+        if (binding) {
+          try {
+            const result = await binding.limit({ key: `${scope}:${key}` });
+            return { totalHits: result.success ? 1 : limit + 1, resetTime: new Date(resetAt) };
+          } catch {
+            if (workerMode) return { totalHits: limit + 1, resetTime: new Date(resetAt) };
+          }
+        } else if (workerMode) {
+          return { totalHits: limit + 1, resetTime: new Date(resetAt) };
         }
-        next();
-        return;
-      } catch {
-        if (workerMode) {
-          res.status(503).json({ error: 'Request protection is temporarily unavailable.' });
-          return;
-        }
-      }
-    } else if (workerMode) {
-      res.status(503).json({ error: 'Request protection is not configured.' });
-      return;
-    }
 
-    const now = Date.now();
-    let bucket = fallbackBuckets.get(key);
-    if (!bucket || bucket.resetAt <= now) {
-      bucket = { count: 0, resetAt: now + 60_000 };
-      fallbackBuckets.set(key, bucket);
-    }
-    bucket.count += 1;
-    if (bucket.count > localLimit) {
-      res.set('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))))
-        .status(429).json({ error: 'Too many requests. Please try again shortly.' });
-      return;
-    }
-    if (fallbackBuckets.size > 10_000) {
-      for (const [bucketKey, value] of fallbackBuckets) {
-        if (value.resetAt <= now) fallbackBuckets.delete(bucketKey);
-      }
-    }
-    next();
+        let bucket = localBuckets.get(key);
+        if (!bucket || bucket.resetAt <= now) {
+          bucket = { count: 0, resetAt };
+          localBuckets.set(key, bucket);
+        }
+        bucket.count += 1;
+        if (localBuckets.size > 10_000) {
+          for (const [bucketKey, value] of localBuckets) {
+            if (value.resetAt <= now) localBuckets.delete(bucketKey);
+          }
+        }
+        return { totalHits: bucket.count, resetTime: new Date(bucket.resetAt) };
+      },
+      decrement: (_key: string) => undefined,
+      resetKey: (key: string) => { localBuckets.delete(key); },
+      resetAll: () => { localBuckets.clear(); },
+    };
   };
 
-  // express-rate-limit is the application-level guard recognized by CodeQL.
-  // Cloudflare bindings provide an additional edge-level guard across Worker isolates.
   const expressApiRateLimit = rateLimit({
     windowMs: 60_000,
     limit: 120,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
+    store: makeRateLimitStore(apiRateLimitBinding, 'api', 120),
   });
-  const apiRateLimit = makeRateLimiter(apiRateLimitBinding, 'api', 120);
-  const sensitiveRateLimit = makeRateLimiter(sensitiveRateLimitBinding, 'sensitive', 10);
+  const sensitiveRateLimit = rateLimit({
+    windowMs: 60_000,
+    limit: 10,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    store: makeRateLimitStore(sensitiveRateLimitBinding, 'sensitive', 10),
+  });
   app.use(expressApiRateLimit);
-  app.use('/api', apiRateLimit);
   app.use(express.json({ limit: '256kb' }));
 
   app.get('/api/config/firebase', (_req: Request, res: Response) => {
