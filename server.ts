@@ -875,7 +875,8 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
   });
   const apiRateLimit = makeRateLimiter(apiRateLimitBinding, 'api', 120);
   const sensitiveRateLimit = makeRateLimiter(sensitiveRateLimitBinding, 'sensitive', 10);
-  app.use('/api', expressApiRateLimit, apiRateLimit);
+  app.use(expressApiRateLimit);
+  app.use('/api', apiRateLimit);
   app.use(express.json({ limit: '256kb' }));
 
   app.get('/api/config/firebase', (_req: Request, res: Response) => {
