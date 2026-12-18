@@ -1,4 +1,5 @@
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import type { Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -864,9 +865,17 @@ export async function createApp(workerMode = false): Promise<ReturnType<typeof e
     next();
   };
 
+  // express-rate-limit is the application-level guard recognized by CodeQL.
+  // Cloudflare bindings provide an additional edge-level guard across Worker isolates.
+  const expressApiRateLimit = rateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+  });
   const apiRateLimit = makeRateLimiter(apiRateLimitBinding, 'api', 120);
   const sensitiveRateLimit = makeRateLimiter(sensitiveRateLimitBinding, 'sensitive', 10);
-  app.use('/api', apiRateLimit);
+  app.use('/api', expressApiRateLimit, apiRateLimit);
   app.use(express.json({ limit: '256kb' }));
 
   app.get('/api/config/firebase', (_req: Request, res: Response) => {
