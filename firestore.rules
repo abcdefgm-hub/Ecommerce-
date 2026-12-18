@@ -70,7 +70,7 @@ service cloud.firestore {
         && isValidPhoneE164(data.phoneE164)
         && data.shippingAddress is string && data.shippingAddress.size() > 0 && data.shippingAddress.size() <= 240
         && data.paymentMethod in ['cod', 'card', 'online']
-        && data.paymentStatus in ['paid', 'pending_cod']
+        && data.paymentStatus in ['paid', 'pending_cod', 'pending_demo']
         && data.paymentReference is string && data.paymentReference.size() > 0 && data.paymentReference.size() <= 80
         && data.subtotal is number && data.subtotal > 0
         && data.total is number && data.total > 0
